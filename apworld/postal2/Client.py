@@ -182,6 +182,7 @@ def _build_context_class():
             self._game_tcp_seen = False
             self._last_game_drop = 0.0
             self._logged_catchup = False
+            self._pushed_checked: set[int] = set()
 
         def make_gui(self):
             ui_class = super().make_gui()
@@ -231,6 +232,10 @@ def _build_context_class():
                 async_start(self._on_location_info(args), name="postal2-hints")
             elif cmd == "PrintJSON":
                 async_start(self._on_print_json(args), name="postal2-print")
+            elif cmd == "RoomUpdate" and args.get("checked_locations"):
+                # Another slot's collect/release checks locations in this world.
+                # CommonClient already folded them into checked_locations.
+                async_start(self._on_remote_checks(), name="postal2-remote-checks")
 
         async def _on_connected(self) -> None:
             await self.update_death_link(bool((self.slot_data or {}).get("death_link")))
@@ -239,6 +244,7 @@ def _build_context_class():
                 self._granted_count = 0
                 self._vendor_hints.clear()
                 self._extra_grey.clear()
+                self._pushed_checked.clear()
                 await self.send_game("SEEDRESET " + (self.ap_seed or "new"))
                 self._seed_changed = False
             else:
@@ -359,26 +365,62 @@ def _build_context_class():
                 await self.send_game("GREY " + unique)
             await self.send_game("GREYEND")
 
-        async def _send_checked(self) -> None:
-            """Push AP-collected locations so the mutator can despawn those tokens."""
-            line = ""
+        def _checked_location_ids(self) -> set[int]:
+            """Local checks plus locations the server already checked for this slot.
+
+            Collect and release mark those locations on the server. locations_checked
+            only remembers checks this client sent, so a released item would stay
+            in the world until something else recorded it.
+            """
+            ids: set[int] = set()
             for loc_id in list(self.locations_checked or ()):
-                try:
-                    name = self.location_names.lookup_in_game(int(loc_id))
-                except Exception:
-                    continue
-                unique = NAME_TO_UNIQUE.get(name)
+                ids.add(int(loc_id))
+            for loc_id in list(self.checked_locations or ()):
+                ids.add(int(loc_id))
+            return ids
+
+        def _unique_for_loc(self, loc_id: int) -> str:
+            try:
+                name = self.location_names.lookup_in_game(int(loc_id))
+            except Exception:
+                return ""
+            return NAME_TO_UNIQUE.get(name) or ""
+
+        async def _emit_checked(self, loc_ids: set[int]) -> bool:
+            """Send CHECKED lines. Returns True when at least one unique went out."""
+            if self.game_writer is None or not loc_ids:
+                return False
+            line = ""
+            sent = False
+            for loc_id in sorted(loc_ids):
+                unique = self._unique_for_loc(loc_id)
                 if not unique:
                     continue
                 if line and len("CHECKED ") + len(line) + 1 + len(unique) > CHECKED_LINE_CAP:
                     await self.send_game("CHECKED " + line, quiet=True)
                     line = unique
+                    sent = True
                 elif line:
                     line = line + "|" + unique
                 else:
                     line = unique
             if line:
                 await self.send_game("CHECKED " + line, quiet=True)
+                sent = True
+            if self.game_writer is not None:
+                self._pushed_checked |= set(loc_ids)
+            return sent
+
+        async def _send_checked(self) -> None:
+            """Push AP-collected locations so the mutator can despawn those tokens."""
+            await self._emit_checked(self._checked_location_ids())
+
+        async def _on_remote_checks(self) -> None:
+            """Despawn tokens another player already claimed, and refresh the counts."""
+            pending = self._checked_location_ids() - self._pushed_checked
+            if await self._emit_checked(pending):
+                await self.send_game("CHECKEDEND", quiet=True)
+            await self._push_tracker()
 
         async def _push_world_state(self) -> None:
             """CHECKED first so a truncated SCROUNGE dump cannot drop collected uniques."""

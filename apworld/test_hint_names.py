@@ -16,6 +16,7 @@ package.__path__ = [str(Path(__file__).parent / "postal2")]
 sys.modules[PACKAGE] = package
 hints = importlib.import_module(f"{PACKAGE}.hint_names")
 data = importlib.import_module(f"{PACKAGE}.data")
+tracker = importlib.import_module(f"{PACKAGE}.tracker")
 
 
 class HintNameTests(unittest.TestCase):
@@ -124,6 +125,29 @@ class HintNameTests(unittest.TestCase):
         self.assertTrue(data.counts_as_grey_check("SC_OTHER", None))
         self.assertTrue(data.counts_as_grey_check("SC_OTHER", set()))
         self.assertFalse(data.counts_as_grey_check("", tokens))
+
+    def test_cop_uniform_gates_police_armory(self):
+        self.assertTrue(data.requires_cop_uniform("Police Station - Dynamite Armory"))
+        self.assertTrue(data.requires_cop_uniform("Police Station - The Last Dynamite Armory"))
+        self.assertTrue(data.requires_cop_uniform("Police Station - Gas Can Armory 2"))
+        self.assertFalse(data.requires_cop_uniform(
+            "Police Station - Cop Uniform Locker Room Locker"))
+        self.assertFalse(data.requires_cop_uniform(
+            "Police Station - Cop Uniform Evidence Room Shelves"))
+        self.assertFalse(data.requires_cop_uniform("Brewery - Cop Uniform Gimp Room"))
+        self.assertFalse(data.requires_cop_uniform(
+            "Clinic Area - Gas Can Polar Bear Patrol Armory"))
+        armory = [
+            loc["name"] for loc in data.world_locations()
+            if data.requires_cop_uniform(loc["name"])
+        ]
+        self.assertTrue(armory)
+        days = {"POLICE": 0}
+        self.assertFalse(tracker.location_in_logic(armory[0], set(), days, 0))
+        self.assertTrue(
+            tracker.location_in_logic(armory[0], {"Cop Uniform"}, days, 0))
+        self.assertTrue(tracker.location_in_logic(
+            "Police Station - Cop Uniform Locker Room Locker", set(), days, 0))
 
     def test_trap_selection_keeps_old_switch(self):
         all_traps = set(data.TRAP_NAMES)

@@ -4,7 +4,7 @@ from typing import ClassVar
 
 from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
 from worlds.AutoWorld import WebWorld, World
-from worlds.generic.Rules import add_item_rule, set_rule
+from worlds.generic.Rules import add_item_rule, add_rule, set_rule
 
 from .data import (
     DAYS,
@@ -27,6 +27,7 @@ from .data import (
     choose_day_order,
     normalize_day_order,
     errand_item_flow_ok,
+    requires_cop_uniform,
     choose_map_days,
     choose_vending_counts,
     counts_as_grey_check,
@@ -233,6 +234,17 @@ class Postal2World(World):
                 lambda state, required=friday_errands, p=player: all(
                     state.can_reach_location(name, p) for name in required
                 ),
+            )
+
+        def _has_cop_uniform(state, p=player):
+            return state.has("Cop Uniform", p)
+
+        for loc in active:
+            if not requires_cop_uniform(loc["name"]):
+                continue
+            add_rule(
+                self.multiworld.get_location(loc["name"], player),
+                _has_cop_uniform,
             )
 
     def create_item(self, item: str) -> Postal2Item:
