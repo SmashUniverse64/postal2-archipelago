@@ -138,6 +138,7 @@ event PostTravel(P2Pawn PlayerPawn)
 		FinishBreweryEscape(PlayerPawn);
 	if (ShouldKeepGimp())
 		EnforceKeepGimp(PlayerPawn);
+	EnsureLaundryWhileGimped();
 	if (GS != None && (GS.APSeed == "" || !GS.bAPCaughtUp))
 		RequestCatchUp();
 	if (GS != None && GS.bShowMapAfterWarp)
@@ -186,6 +187,7 @@ event PostLoadGame()
 		GiveTimeWarp(P2Pawn(GetPlayer().Pawn));
 		ApplyPissRealismToDude(P2Pawn(GetPlayer().Pawn));
 	}
+	EnsureLaundryWhileGimped();
 	MaybeStartApocalypse();
 	RequestCatchUp();
 }
@@ -666,6 +668,19 @@ function bool GameStateHasErrand(int Day, int Errand)
 	for (i = 0; i < TheGameState.CompletedErrands.Length; i++)
 		if (TheGameState.CompletedErrands[i].Day == Day
 			&& TheGameState.CompletedErrands[i].Errand == Errand)
+			return true;
+	return false;
+}
+
+function bool GameStateHasActivatedErrand(int Day, int Errand)
+{
+	local int i;
+
+	if (TheGameState == None)
+		return false;
+	for (i = 0; i < TheGameState.ActivatedErrands.Length; i++)
+		if (TheGameState.ActivatedErrands[i].Day == Day
+			&& TheGameState.ActivatedErrands[i].Errand == Errand)
 			return true;
 	return false;
 }
@@ -1734,8 +1749,7 @@ function PutOnKeepGimp()
 	if (!bWasKeep || !WearingGimp())
 		WearGimpNow();
 	SetKeepGimp(true);
-	if (!HasRecordedCheck("PickupLaundry") && !IsErrandActiveByName("PickupLaundry"))
-		ActivateErrand("PickupLaundry");
+	EnsureLaundryWhileGimped();
 	if (!bWasKeep)
 		ShowAPMessage("Walk home in the gimp suit to get your clothes back.");
 }
@@ -1757,6 +1771,7 @@ function ApplyWarpLockGimp()
 		if (GS != None)
 			GS.bNapalmErrandGimp = false;
 		EnforceKeepGimp(Dude);
+		EnsureLaundryWhileGimped();
 		return;
 	}
 	// Napalm errand suit comes off once the factory interior is no longer loaded.
@@ -1781,6 +1796,73 @@ function ApplyWarpLockGimp()
 			GS.bNapalmErrandGimp = true;
 		StartGimpTrap();
 	}
+}
+
+// Pickup Laundry starts inactive. Activate() does not set bInitiallyActive,
+// so the next map's PostTravelReset turns it back off, and a DeActivated
+// or Completed entry replayed after that wins. While the brewery suit is
+// on and the check is still open, force it back on and keep the save lists
+// from dropping it on the next travel or load.
+function EnsureLaundryWhileGimped()
+{
+	local int Day, Errand, i, nRemoved;
+	local ErrandBase EB;
+	local bool bWasActive;
+
+	if (!ShouldKeepGimp() || HasRecordedCheck("PickupLaundry"))
+		return;
+	if (!FindErrand("PickupLaundry", Day, Errand))
+		return;
+	if (Days[Day] == None || Days[Day].Errands[Errand] == None)
+		return;
+	EB = Days[Day].Errands[Errand];
+	bWasActive = Days[Day].IsErrandActive(Errand);
+	EB.bCompleted = false;
+	if (TheGameState != None)
+	{
+		i = 0;
+		while (i < TheGameState.DeActivatedErrands.Length)
+		{
+			if (TheGameState.DeActivatedErrands[i].Day == Day
+				&& TheGameState.DeActivatedErrands[i].Errand == Errand)
+				TheGameState.DeActivatedErrands.Remove(i, 1);
+			else
+				i++;
+		}
+		i = 0;
+		nRemoved = 0;
+		while (i < TheGameState.CompletedErrands.Length)
+		{
+			if (TheGameState.CompletedErrands[i].Day == Day
+				&& TheGameState.CompletedErrands[i].Errand == Errand)
+			{
+				TheGameState.CompletedErrands.Remove(i, 1);
+				nRemoved++;
+			}
+			else
+				i++;
+		}
+		if (nRemoved > 0 && TheGameState.CurrentDay == Day
+			&& TheGameState.ErrandsCompletedToday > 0)
+		{
+			TheGameState.ErrandsCompletedToday -= nRemoved;
+			if (TheGameState.ErrandsCompletedToday < 0)
+				TheGameState.ErrandsCompletedToday = 0;
+		}
+		if (!GameStateHasActivatedErrand(Day, Errand))
+		{
+			i = TheGameState.ActivatedErrands.Length;
+			TheGameState.ActivatedErrands.Insert(i, 1);
+			TheGameState.ActivatedErrands[i].Day = Day;
+			TheGameState.ActivatedErrands[i].Errand = Errand;
+		}
+	}
+	if (!bWasActive)
+		Days[Day].ActivateErrand(Errand);
+	// PostTravelReset copies this into bActivated. DeActivate is the only
+	// writer that clears it, and the list strip above stops that replay.
+	EB.bInitiallyActive = true;
+	EB.bActivated = true;
 }
 
 function ReleaseNapalmErrandGimp()
@@ -7597,6 +7679,25 @@ function ApplyTokenSpawnNudge(out vector Loc, string U)
 	if (U ~= "SC_INDUSTRY_MedKitPickup_02")
 	{
 		Loc.X += 72;
+		return;
+	}
+	// Tora Bora checkpoint. Machine gun ammo and the MP5 ammo next to it
+	// sit in the back of the shelf. The aisle and the path nodes are -X.
+	if (Left(U, 12) ~= "SC_TORABORA_"
+		&& Loc.X > 1680 && Loc.X < 1800
+		&& Loc.Y > -3250 && Loc.Y < -2900
+		&& Loc.Z > -620 && Loc.Z < -430)
+	{
+		Loc.X -= 144;
+		return;
+	}
+	// Medkit Checkpoint Shelf. The shelf back is -Y. The walkway is +Y.
+	if (Left(U, 12) ~= "SC_TORABORA_"
+		&& Loc.X > 4300 && Loc.X < 4500
+		&& Loc.Y > -17720 && Loc.Y < -17480
+		&& Loc.Z > -980 && Loc.Z < -760)
+	{
+		Loc.Y += 144;
 		return;
 	}
 }

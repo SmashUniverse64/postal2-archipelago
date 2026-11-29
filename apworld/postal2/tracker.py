@@ -13,6 +13,7 @@ from .data import (
     errand_item_name,
     errand_item_names_for_day,
     errands_for_day,
+    requires_cop_uniform,
     world_locations,
 )
 
@@ -84,6 +85,8 @@ def location_in_logic(name: str, items: set[str], map_days=None, start_day: int 
         for friday in errands_for_day(4, for_sleep=False):
             if not location_in_logic(friday, items, map_days, start_day):
                 return False
+    if requires_cop_uniform(name) and "Cop Uniform" not in items:
+        return False
     return True
 
 

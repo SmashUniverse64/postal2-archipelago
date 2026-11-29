@@ -1,6 +1,7 @@
 """Shared Postal 2 Archipelago data (APWorld + Postal 2 Client)."""
 
 import math
+import re
 from collections import defaultdict
 
 from .catalog import SCROUNGE_CATALOG
@@ -717,6 +718,16 @@ def item_name_to_grant():
 
 def enabled_locations():
     return [loc for loc in LOCATIONS if _enabled(loc)]
+
+
+# The armory door opens only while the Cop Uniform item is worn. Hints name
+# that room "Armory", with an optional " 2" when two piles share the place.
+# The locker and evidence-room uniforms are tokens and are not the key.
+_COP_ARMORY_NAME = re.compile(r"^Police Station - .*\bArmory(?: \d+)?$")
+
+
+def requires_cop_uniform(name: str) -> bool:
+    return bool(_COP_ARMORY_NAME.match(name or ""))
 
 
 def world_locations(

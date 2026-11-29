@@ -346,6 +346,31 @@ function bool CheckForChangeClothes(class<Inventory> NewClothesClass)
 	return Super.CheckForChangeClothes(NewClothesClass);
 }
 
+// CopClothesInv.bAllowKeep is false, so vanilla deletes the uniform on a
+// clothing change. The armory door only opens while it is worn, and the
+// locker pickup is a check, so keep one folded copy. A gimp change is left
+// to the gimp-trap restore and the next unlock reapply.
+function ChangeToNewClothes()
+{
+	local bool bWasCop;
+	local Inventory Folded;
+
+	bWasCop = (CurrentClothes != None
+		&& ClassIsChildOf(CurrentClothes, class'CopClothesInv'));
+	Super.ChangeToNewClothes();
+	if (!bWasCop || MyPawn == None)
+		return;
+	if (CurrentClothes != None
+		&& (ClassIsChildOf(CurrentClothes, class'CopClothesInv')
+			|| ClassIsChildOf(CurrentClothes, class'GimpClothesInv')))
+		return;
+	if (MyPawn.FindInventoryType(class'CopClothesInv') != None)
+		return;
+	Folded = MyPawn.CreateInventoryByClass(class'CopClothesInv');
+	if (Folded != None)
+		MyPawn.SelectedItem = Powerups(Folded);
+}
+
 function DisplayVote()
 {
 	local APGameInfo G;
