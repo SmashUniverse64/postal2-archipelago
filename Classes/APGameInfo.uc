@@ -17,6 +17,9 @@ var config int CompanionPort;
 var config string APServer;
 var config string APSlot;
 var config string APPassword;
+// Live slot name from the Postal 2 Client. The config default is "Dude".
+var string APSlotLabel;
+var float BKFrac;
 var APLink Bridge;
 var array<string> RecordedChecks;
 var array<string> PendingItems;
@@ -56,6 +59,10 @@ var bool bVendorDirty;
 var bool bNeedStripCollected;
 var bool bCheckedSyncReady;
 var bool bRecBlobsRepaired;
+// This map already armed the crowd. A second pass hands them another gun.
+var bool bApocalypseRiotDone;
+// Errand map was up when the week ended. Show the paper once it closes.
+var bool bApocalypseNewsPending;
 var byte ClinicNeedCached;
 var float LastCatchUpTime;
 var string VHintU[32];
@@ -70,6 +77,8 @@ const RecBlobPartCap = 96;
 const RecBlobLenCap = 960;
 var int APTrackerInLogic;
 var int APTrackerLeft;
+// Errand checks the client says are reachable. -1 until a TRACKER line says.
+var int APTrackerErrandsInLogic;
 var array<string> CatU;
 var array<string> CatCls;
 var array<string> CatMap;
@@ -328,7 +337,12 @@ WaitStartDay:
 	CheckToTransferPlayerInventory();
 	StoreChams();
 	if (TheGameState != None && TheGameState.bIsApocalypse)
+	{
+		// PostTravel can set the flag after the earlier sky pass.
+		ChangeSkyByDay();
 		ConvertAllPawnsToRiotMode();
+		bApocalypseRiotDone = true;
+	}
 	PrepPlayerStartup();
 	if (!IsMainMenuMap() && !IsIntroMap() && !IsFinishedDayMap())
 		if (Level.Title != "" && Level.Title != "Untitled" && GetPlayer() != None)
@@ -940,6 +954,8 @@ function RecordCheck(string UniqueName)
 
 function MarkRemoteCheck(string UniqueName)
 {
+	if (DifficultyLocked())
+		return;
 	if (HasRecordedCheck(UniqueName))
 		return;
 	RecordCheck(UniqueName);
@@ -1138,7 +1154,7 @@ function ReplayRecordedChecks(APLink Link)
 	local string Blob, Rest, U;
 	local int Guard;
 
-	if (Link == None)
+	if (Link == None || DifficultyLocked())
 		return;
 	RepairRecBlobs();
 	GS = APState();
@@ -1163,6 +1179,8 @@ function ReplayRecordedChecks(APLink Link)
 
 function SendCheck(string UniqueName)
 {
+	if (DifficultyLocked())
+		return;
 	if (!IsValidCheckUnique(UniqueName))
 		return;
 	if (IsGatedCampaignErrand(UniqueName) && !IsUnlocked("ERRAND:"$UniqueName))
@@ -1271,6 +1289,8 @@ function SendPickup(Pickup Item)
 
 function SendGoal()
 {
+	if (DifficultyLocked())
+		return;
 	EnsureBridge();
 	if (Bridge != None)
 		Bridge.SendGoal();
@@ -1450,6 +1470,8 @@ function FlushPendingItems()
 {
 	local int i;
 
+	if (DifficultyLocked())
+		return;
 	for (i = PendingItems.Length - 1; i >= 0; i--)
 	{
 		if (Left(PendingItems[i], 4) ~= "DAY:")
@@ -1491,6 +1513,8 @@ function ApplyTrap(string TrapName)
 	local rotator SpawnRot;
 	local APGameState GS;
 
+	if (DifficultyLocked())
+		return;
 	Sp = InStr(TrapName, " ");
 	if (Sp != -1)
 	{
@@ -1622,6 +1646,8 @@ function bool MustWalkHomeApocalypse()
 
 function string TimeWarpBlockedReason()
 {
+	if (DifficultyLocked())
+		return DifficultyLockMessage();
 	if (IsWaitingForAPClient())
 		return "Connect in the Postal 2 Client first.";
 	if (MustWalkHomeApocalypse())
@@ -1661,32 +1687,24 @@ function BreakTimeWarpItem()
 
 function MaybeStartApocalypse(optional bool bTravel)
 {
-	local P2Player P;
+	local bool bWas;
 
-	if (TheGameState == None)
+	if (TheGameState == None || HasRecordedCheck("FridayHome") || !AllErrandsRecorded())
 		return;
-	if (HasRecordedCheck("FridayHome"))
+	if (IsIntroMap() || IsFinishedDayMap())
 		return;
-	if (!AllErrandsRecorded())
-		return;
-	if (TheGameState.bIsApocalypse)
-		return;
+	bWas = TheGameState.bIsApocalypse;
+	// Map load finishes the sky, the crowd, and the state in StartUp.
+	// Doing it here would leave that setup half done.
 	if (bTravel || StartingUp())
 	{
 		TheGameState.bIsApocalypse = true;
 		BreakTimeWarpItem();
 		return;
 	}
-	P = GetPlayer();
-	if (P == None || P.MyPawn == None)
-	{
-		TheGameState.bIsApocalypse = true;
-		BreakTimeWarpItem();
-		return;
-	}
 	StartApocalypse();
-	BreakTimeWarpItem();
-	ShowAPMessage("Time Warp is broken. Walk home through the Apocalypse.");
+	if (!bWas)
+		ShowAPMessage("Time Warp is broken. Walk home through the Apocalypse.");
 }
 
 function bool ShouldKeepGimp()
@@ -2313,7 +2331,7 @@ function StartPissTrap()
 	local P2Pawn Dude;
 	local UrethraWeapon U;
 
-	if (IsWaitingForAPClient())
+	if (IsWaitingForAPClient() || DifficultyHoldsPlayer())
 	{
 		bPendingPissTrap = true;
 		return;
@@ -2408,7 +2426,7 @@ function TickPissTrap()
 
 	if (Level.Pauser != None || P == None || Dude == None || U == None)
 		return;
-	if (IsWaitingForAPClient())
+	if (IsWaitingForAPClient() || DifficultyHoldsPlayer())
 		return;
 
 	EnsureClinicGonorrhea();
@@ -2433,6 +2451,7 @@ event Tick(float DeltaTime)
 	TickMapTokCounts();
 	TickStartDayReload();
 	TickClientGate();
+	TickBKTime(DeltaTime);
 }
 
 function vector FloorNear(vector Loc)
@@ -2797,6 +2816,8 @@ function UnlockItem(string ClassName)
 	local P2Pawn Dude;
 	local bool bNew;
 
+	if (DifficultyLocked())
+		return;
 	ClinicNeedCached = 0;
 	bNew = !IsUnlocked(ClassName);
 	GS = APState();
@@ -2861,6 +2882,8 @@ function GiveFiller(string ClassName, int Amount, int Index)
 {
 	local APGameState GS;
 
+	if (DifficultyLocked())
+		return;
 	GS = APState();
 	if (GS != None)
 	{
@@ -3114,7 +3137,7 @@ function TickPissRealism()
 	ApplyPissRealismToDude(Dude);
 	if (!PissRealismEnabled())
 		return;
-	if (IsWaitingForAPClient() || Level.Pauser != None)
+	if (IsWaitingForAPClient() || DifficultyHoldsPlayer() || Level.Pauser != None)
 		return;
 	if (Dude == None || Dude.Health <= 0)
 		return;
@@ -3678,7 +3701,7 @@ function UnlockDayFromErrand(int Day)
 
 function GrantErrandTools(string UniqueName)
 {
-	// The errand item *is* the tool. Receiving "Errand - Cash Paycheck"
+	// The errand item *is* the tool. Receiving "Monday Errand - Cash Paycheck"
 	// both activates the chore and puts the check in your inventory.
 	if (UniqueName ~= "CashPaycheck")
 		UnlockItem("Inventory.PaycheckInv");
@@ -4564,6 +4587,7 @@ function CommitTimeWarp(int Day, string URL, string Label, bool bShowMap)
 		ShowAPMessage("Warping home: "$DayName$".");
 	else
 		ShowAPMessage("Warping to "$Label$" ("$DayName$").");
+	NoteTimeWarpUse();
 	SendPlayerTo(P, URL);
 }
 
@@ -4676,11 +4700,44 @@ function SwapStatsClipboard(P2Pawn Dude)
 	Dude.CreateInventoryByClass(class'APStatInv');
 }
 
+// In-game clipboard. The end-of-week credits use the stock stats screen.
+function ShowClipboard(P2Player Player)
+{
+	local int i;
+	local APStatsScreen S;
+
+	if (Player == None || Player.Player == None)
+		return;
+	S = None;
+	for (i = 0; i < Player.Player.LocalInteractions.Length; i++)
+	{
+		S = APStatsScreen(Player.Player.LocalInteractions[i]);
+		if (S != None)
+			break;
+	}
+	if (S == None)
+		S = APStatsScreen(Player.Player.InteractionMaster.AddInteraction("Archipelago.APStatsScreen", Player.Player));
+	if (S == None || S.IsRunning())
+		return;
+	S.Show("");
+	Player.CurrentScreen = S;
+	Player.SetMyOldState();
+	Player.GotoState('WaitScreen');
+}
+
+function SetSlotLabel(string Name)
+{
+	if (Name == "" || Name == APSlotLabel)
+		return;
+	APSlotLabel = Name;
+	log("Archipelago: slot "$Name, 'Archipelago');
+}
+
 function string ClipboardTitle()
 {
-	if (APSlot != "")
-		return APSlot;
-	return "Dude";
+	if (APSlotLabel != "")
+		return APSlotLabel;
+	return "not connected";
 }
 
 function string ClipboardConnection()
@@ -4694,6 +4751,10 @@ function string ClipboardDay()
 {
 	if (TheGameState == None || Days.Length == 0)
 		return "?";
+	if (TheGameState.CurrentDay < 0 || TheGameState.CurrentDay >= Days.Length)
+		return "?";
+	if (Days[TheGameState.CurrentDay] == None)
+		return "?";
 	return Days[TheGameState.CurrentDay].Description;
 }
 
@@ -4702,7 +4763,9 @@ function string ClipboardErrandsLeft()
 	local int i, Left, Active;
 	local DayBase Day;
 
-	if (TheGameState == None)
+	if (TheGameState == None || Days.Length == 0)
+		return "?";
+	if (TheGameState.CurrentDay < 0 || TheGameState.CurrentDay >= Days.Length)
 		return "?";
 	Day = Days[TheGameState.CurrentDay];
 	if (Day == None)
@@ -4739,10 +4802,13 @@ function string ClipboardWeek()
 	return CountCampaignErrandsDone()$" / "$CountCampaignErrandsTotal()$" errands";
 }
 
-function SetTrackerCounts(int InLogic, int Left)
+function SetTrackerCounts(int InLogic, int Left, optional int ErrandLogic)
 {
 	APTrackerInLogic = InLogic;
 	APTrackerLeft = Left;
+	// Two-field TRACKER lines pass -1 and leave the last errand count.
+	if (ErrandLogic >= 0)
+		APTrackerErrandsInLogic = ErrandLogic;
 }
 
 function string ClipboardTracker()
@@ -4939,6 +5005,179 @@ function string ClipboardMapMachines()
 	if (S == "")
 		return "";
 	return S;
+}
+
+function NoteTimeWarpUse()
+{
+	local APGameState GS;
+
+	GS = APState();
+	if (GS != None)
+		GS.TimeWarpUses++;
+}
+
+function int AvailableErrands()
+{
+	local int d, i, N;
+	local string U, Seen;
+	local ErrandBase E;
+
+	// On the to-do list: active or unlocked, not finished. Petition counts
+	// on any day. Other errands count only on a day you can already open.
+	if (Days.Length == 0)
+		return 0;
+	for (d = 0; d < Days.Length && d < 5; d++)
+	{
+		if (Days[d] == None)
+			continue;
+		for (i = 0; i < Days[d].Errands.Length; i++)
+		{
+			E = Days[d].Errands[i];
+			if (E == None)
+				continue;
+			U = E.UniqueName;
+			if (U == "" || InStr(Seen, ";"$U$";") != -1)
+				continue;
+			Seen = Seen$";"$U$";";
+			if (E.bCompleted || HasRecordedCheck(U))
+				continue;
+			if (!Days[d].IsErrandActive(i) && !IsUnlocked("ERRAND:"$U))
+				continue;
+			if (!IsAnyDayErrand(U) && !IsDayUnlocked(d))
+				continue;
+			N++;
+		}
+	}
+	return N;
+}
+
+function int LocalErrandChecksInLogic()
+{
+	local int d, i, N;
+	local string U, Seen;
+	local ErrandBase E;
+
+	// Same reachability the client uses for campaign errands. Pickup Laundry
+	// has no errand item: it is in logic once Wednesday is open and the
+	// Piss on Dad item has arrived, even if the chore is not on the list yet.
+	for (d = 0; d < Days.Length && d < 5; d++)
+	{
+		if (Days[d] == None)
+			continue;
+		for (i = 0; i < Days[d].Errands.Length; i++)
+		{
+			E = Days[d].Errands[i];
+			if (E == None)
+				continue;
+			U = E.UniqueName;
+			if (U == "" || InStr(Seen, ";"$U$";") != -1)
+				continue;
+			Seen = Seen$";"$U$";";
+			if (HasRecordedCheck(U))
+				continue;
+			if (U ~= "PickupLaundry")
+			{
+				if (IsDayUnlocked(2) && IsUnlocked("ERRAND:VisitDad"))
+					N++;
+				continue;
+			}
+			if (!IsUnlocked("ERRAND:"$U))
+				continue;
+			if (U ~= "GetSignatures")
+			{
+				if (IsDayUnlocked(0))
+					N++;
+				continue;
+			}
+			if (!IsDayUnlocked(d))
+				continue;
+			N++;
+		}
+	}
+	return N;
+}
+
+function int ErrandsCollectableInLogic()
+{
+	local int N;
+
+	N = LocalErrandChecksInLogic();
+	// Client count wins when it is higher. It sees items the game has not
+	// unlocked yet. -1 means this session has not heard an errand count.
+	if (APTrackerErrandsInLogic > N)
+		N = APTrackerErrandsInLogic;
+	return N;
+}
+
+function TickBKTime(float DeltaTime)
+{
+	local APGameState GS;
+	local P2Player P;
+
+	if (DeltaTime <= 0 || Level.Pauser != None)
+		return;
+	if (DeltaTime > 1.0)
+		DeltaTime = 1.0;
+	if (IsIntroMap() || IsCinematic() || IsMainMenuMap() || IsFinishedDayMap())
+		return;
+	if (IsWaitingForAPClient() || DifficultyHoldsPlayer())
+		return;
+	if (CountCampaignErrandsTotal() <= 0)
+		return;
+	if (CountCampaignErrandsDone() >= CountCampaignErrandsTotal())
+		return;
+	if (AvailableErrands() > 0)
+		return;
+	if (ErrandsCollectableInLogic() > 0)
+		return;
+	P = GetPlayer();
+	if (P == None || P.Pawn == None || P.Pawn.Health <= 0)
+		return;
+	if (P.CurrentScreen != None && P.CurrentScreen.IsRunning())
+		return;
+	GS = APState();
+	if (GS == None)
+		return;
+	BKFrac += DeltaTime;
+	while (BKFrac >= 1.0)
+	{
+		BKFrac -= 1.0;
+		GS.BKSeconds++;
+	}
+}
+
+function string FormatClock(int Seconds)
+{
+	local int H, M, S;
+
+	if (Seconds < 0)
+		Seconds = 0;
+	H = Seconds / 3600;
+	M = (Seconds / 60) % 60;
+	S = Seconds % 60;
+	if (H > 0)
+		return string(H)$":"$TwoDigit(M)$":"$TwoDigit(S);
+	return string(M)$":"$TwoDigit(S);
+}
+
+function string ClipboardTimeWarps()
+{
+	local APGameState GS;
+
+	GS = APState();
+	if (GS == None)
+		return "0";
+	return string(GS.TimeWarpUses);
+}
+
+function string ClipboardBKTime()
+{
+	local APGameState GS;
+
+	GS = APState();
+	if (GS == None)
+		return "0:00";
+	return FormatClock(GS.BKSeconds);
 }
 
 function string ClipboardWeapons()
@@ -5166,11 +5405,73 @@ function bool AfterFinalErrand()
 	return AllErrandsRecorded();
 }
 
+function ChangeSkyByDay()
+{
+	local MaterialTrigger mattrig;
+	local int Day;
+
+	foreach AllActors(class'MaterialTrigger', mattrig, SKY_BOX_TRIGGER)
+		break;
+	if (mattrig == None || TheGameState == None)
+		return;
+	// Vanilla uses CurrentDay+1. That is the fire sky only on Friday.
+	// Finishing on Thursday would select Friday's sky. One past the last
+	// weekday is the apocalypse slot on every outdoor map. Meat World has
+	// no skybox, so the fire sky shows on the next map that has one.
+	if (TheGameState.bIsApocalypse)
+		Day = Days.Length;
+	else
+		Day = TheGameState.CurrentDay;
+	mattrig.SetCurrentMaterialSwitch(Day);
+}
+
 function StartApocalypse()
 {
-	if (!AllErrandsRecorded())
+	local bool bWas;
+
+	if (TheGameState == None || Level.IsDemoBuild())
 		return;
-	Super.StartApocalypse();
+	if (!AllErrandsRecorded() || HasRecordedCheck("FridayHome"))
+		return;
+	if (TheGameState.bIsApocalypse && bApocalypseRiotDone && !bApocalypseNewsPending
+		&& (StartingUp() || IsInState('RunningApocalypse')))
+		return;
+
+	bWas = TheGameState.bIsApocalypse;
+	TheGameState.bIsApocalypse = true;
+	if (!bWas)
+		BreakTimeWarpItem();
+	// StartUp still has pawns and the sky to prepare. It enters the state.
+	if (StartingUp())
+		return;
+	if (!bWas)
+		bApocalypseNewsPending = true;
+	if (!IsInState('RunningApocalypse'))
+		GotoState('RunningApocalypse');
+	if (!bApocalypseRiotDone)
+	{
+		ConvertAllPawnsToRiotMode();
+		ChangeSkyByDay();
+		bApocalypseRiotDone = true;
+	}
+	if (bApocalypseNewsPending)
+		TryShowApocalypseNews();
+}
+
+function TryShowApocalypseNews()
+{
+	local P2Player p2p;
+	local byte CreatedNow;
+
+	p2p = GetPlayer();
+	if (p2p == None || p2p.MyPawn == None
+		|| (p2p.MyMapScreen != None && p2p.MyMapScreen.IsRunning()))
+		return;
+	bApocalypseNewsPending = false;
+	// Giving a new paper opens it. Already owning one only queues a request.
+	p2p.MyPawn.CreateInventory("Inventory.NewspaperInv", CreatedNow);
+	if (CreatedNow == 0)
+		p2p.RequestNews();
 }
 
 function bool IsPlayerReadyForHome()
@@ -5260,7 +5561,7 @@ function string OpenErrandsReminder()
 		}
 	}
 	if (S == "")
-		return "No open errands on unlocked days. Time Warp home when you find more.";
+		return "No open errands on unlocked days. Time Warp when you find more.";
 	return "Open errands: "$S$". Time Warp to switch days.";
 }
 
@@ -5341,7 +5642,7 @@ function ReapplyUnlocks(P2Pawn Dude)
 	local APGameState GS;
 
 	GS = APState();
-	if (GS == None || Dude == None)
+	if (GS == None || Dude == None || DifficultyLocked())
 		return;
 	n = GS.Unlocks.Length;
 	if (n > 200)
@@ -5537,7 +5838,7 @@ function KillFromDeathLink(string Cause)
 
 	if (!DeathLinkEnabled())
 		return;
-	if (IsWaitingForAPClient())
+	if (IsWaitingForAPClient() || DifficultyHoldsPlayer())
 		return;
 	if (IsIntroMap() || IsCinematic() || IsMainMenuMap() || IsFinishedDayMap())
 		return;
@@ -5620,6 +5921,8 @@ function SetStarterErrand(string UniqueName)
 	local bool bNeedMap;
 	local int D;
 
+	if (DifficultyLocked())
+		return;
 	if (!IsCampaignStarterUnique(UniqueName))
 		return;
 	GS = APState();
@@ -5694,6 +5997,47 @@ function MarkClientGateDone()
 		GS.bClientGateDone = true;
 }
 
+// Menu presets past Insane-o. Insane-o itself is allowed. Those four store
+// difficulty 10 plus flags, except Ludicrous, which stores 15.
+function string BlockedDifficultyName()
+{
+	local int DiffIndex;
+
+	if (TheGameState == None)
+		return "";
+	if (InCustomMode())
+		return "";
+	DiffIndex = TheGameState.GameDifficulty;
+	if (InLudicrousDifficulty())
+		return "Ludicrous";
+	if (InNightmareMode() && InInsaneMode() && TheyHateMeMode() && DiffIndex == 10)
+		return "Impossible";
+	if (InNightmareMode() && InHestonMode() && DiffIndex == 10)
+		return "POSTAL";
+	if (TheyHateMeMode() && DiffIndex == 10)
+		return "They Hate Me";
+	return "";
+}
+
+function bool DifficultyLocked()
+{
+	return BlockedDifficultyName() != "";
+}
+
+function bool DifficultyHoldsPlayer()
+{
+	if (!DifficultyLocked())
+		return false;
+	if (IsIntroMap() || IsCinematic() || IsMainMenuMap() || IsFinishedDayMap())
+		return false;
+	return true;
+}
+
+function string DifficultyLockMessage()
+{
+	return "This mod does not currently support "$BlockedDifficultyName()$". Liebermode through Insane-o is supported presently. Higher difficulty support coming soon!";
+}
+
 function bool IsWaitingForAPClient()
 {
 	local string K;
@@ -5722,23 +6066,11 @@ function bool IsWaitingForAPClient()
 	return true;
 }
 
-function TickClientGate()
+function HoldPlayerStill()
 {
 	local P2Player P;
 	local P2Pawn Dude;
 
-	if (!IsWaitingForAPClient())
-	{
-		if (bPendingPissTrap)
-		{
-			bPendingPissTrap = false;
-			StartPissTrap();
-		}
-		return;
-	}
-	EnsureBridge();
-	if (Bridge != None && Bridge.IsConnected())
-		RequestCatchUp(2.0);
 	P = GetPlayer();
 	if (P == None || P.Pawn == None)
 		return;
@@ -5749,6 +6081,26 @@ function TickClientGate()
 	Dude.Velocity.X = 0;
 	Dude.Velocity.Y = 0;
 	Dude.StopAcc();
+}
+
+function TickClientGate()
+{
+	if (DifficultyHoldsPlayer())
+		HoldPlayerStill();
+	if (!IsWaitingForAPClient())
+	{
+		if (bPendingPissTrap && !DifficultyHoldsPlayer())
+		{
+			bPendingPissTrap = false;
+			StartPissTrap();
+		}
+		return;
+	}
+	// A locked difficulty must not pull items or checks in from the client.
+	EnsureBridge();
+	if (!DifficultyLocked() && Bridge != None && Bridge.IsConnected())
+		RequestCatchUp(2.0);
+	HoldPlayerStill();
 }
 
 function KickBridge()
@@ -7682,22 +8034,57 @@ function ApplyTokenSpawnNudge(out vector Loc, string U)
 		return;
 	}
 	// Tora Bora checkpoint. Machine gun ammo and the MP5 ammo next to it
-	// sit in the back of the shelf. The aisle and the path nodes are -X.
+	// sit in the back of the shelf. The aisle is -X. Stop on the near
+	// edge of the catwalk, just in front of the shelf.
 	if (Left(U, 12) ~= "SC_TORABORA_"
 		&& Loc.X > 1680 && Loc.X < 1800
 		&& Loc.Y > -3250 && Loc.Y < -2900
 		&& Loc.Z > -620 && Loc.Z < -430)
 	{
-		Loc.X -= 144;
+		Loc.X -= 72;
 		return;
 	}
 	// Medkit Checkpoint Shelf. The shelf back is -Y. The walkway is +Y.
+	// Stop on the near edge of the catwalk.
 	if (Left(U, 12) ~= "SC_TORABORA_"
 		&& Loc.X > 4300 && Loc.X < 4500
 		&& Loc.Y > -17720 && Loc.Y < -17480
 		&& Loc.Z > -980 && Loc.Z < -760)
 	{
-		Loc.Y += 144;
+		Loc.Y += 72;
+		return;
+	}
+	// WMD shelves. Plague ammo and the nuke ammo share two runs that face
+	// a center catwalk around X 3550. Pull each row onto the near catwalk,
+	// just clear of the shelf. West row pulls +X. East row pulls -X.
+	if (Left(U, 12) ~= "SC_TORABORA_"
+		&& Loc.X > 3280 && Loc.X < 3450
+		&& Loc.Y > -8050 && Loc.Y < -7200
+		&& Loc.Z > -620 && Loc.Z < -430)
+	{
+		Loc.X += 72;
+		return;
+	}
+	if (Left(U, 12) ~= "SC_TORABORA_"
+		&& Loc.X > 3700 && Loc.X < 3900
+		&& Loc.Y > -8050 && Loc.Y < -7050
+		&& Loc.Z > -620 && Loc.Z < -430)
+	{
+		Loc.X -= 72;
+		return;
+	}
+	// Flamethrower Shelves Exterior of Nuke Facility. The pile is inside the
+	// north end of the shelf. The aisle and the path nodes are -X.
+	if (U ~= "SC_TORABORA_FlamePickup_01")
+	{
+		Loc.X -= 144;
+		return;
+	}
+	// Kevlar Square Room Shelf. The shelf sits against the east wall, and the
+	// gap behind it traps the player. The catwalk is -X.
+	if (U ~= "SC_TORABORA_KevlarPickup_03")
+	{
+		Loc.X -= 144;
 		return;
 	}
 }
@@ -9652,6 +10039,9 @@ function PollWorldChecks()
 
 	if (IsIntroMap())
 		return;
+	// The errand map can be up when the last check is recorded, and Meat
+	// World has no apocalypse trigger to finish the job on the way out.
+	MaybeStartApocalypse();
 	GS = APState();
 	if (bNeedStripCollected)
 	{
@@ -9804,7 +10194,7 @@ function PollATMMachines()
 
 function GiveAPItem(string ClassName, optional int Amount)
 {
-	if (ClassName == "")
+	if (ClassName == "" || DifficultyLocked())
 		return;
 	if (!TryGiveAPItem(ClassName, Amount, false))
 		QueuePendingItem(ClassName);
@@ -9925,9 +10315,10 @@ defaultproperties
 	APServer=""
 	APSlot="Dude"
 	APPassword=""
+	APTrackerErrandsInLogic=-1
 	GameStateClass=Class'Archipelago.APGameState'
 	MapScreenClassName="Archipelago.APMapScreen"
-	StatsScreenClassName="Archipelago.APStatsScreen"
+	StatsScreenClassName="Postal2Game.StatsScreen"
 	PlayerControllerClassName="Archipelago.APDudePlayer"
 	HUDType="Archipelago.APHUD"
 }

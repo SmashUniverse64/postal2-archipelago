@@ -1,5 +1,7 @@
 """Shared Postal 2 Archipelago data (APWorld + Postal 2 Client)."""
 
+from __future__ import annotations
+
 import math
 import re
 from collections import defaultdict
@@ -382,60 +384,38 @@ LOCATIONS = [
     {"unique": "SewerPizza", "name": "Sewer - Pizza by the Pipe", "day": 0},
 ] + _map_locations() + _extra_scrounge_locations()
 
+def _errand_row(unique: str, title: str, day: int | None = None) -> dict:
+    """Item name is 'Monday Errand - Get Milk' so hints say which day it is."""
+    if day is None:
+        name = f"Any Day Errand - {title}"
+    else:
+        name = f"{DAYS[day]} Errand - {title}"
+    row = {"unique": unique, "name": name}
+    if day is not None:
+        row["day"] = day
+    return row
+
+
 ERRAND_UNLOCKS = [
-    {"unique": "GetPaycheck", "name": "Errand - Pick Up Paycheck", "day": 0},
-    {"unique": "CashPaycheck", "name": "Errand - Cash Paycheck", "day": 0},
-    {"unique": "GetMilk", "name": "Errand - Get Milk", "day": 0},
-    {"unique": "VisitPriest", "name": "Errand - Confess Sins", "day": 1},
-    {"unique": "GetSignatures", "name": "Errand - Petition"},  # any day; not a Tuesday key
-    {"unique": "ReturnBook", "name": "Errand - Return Book", "day": 1},
-    {"unique": "GetGary", "name": "Errand - Gary Autograph", "day": 1},
-    {"unique": "VisitDad", "name": "Errand - Piss on Dad", "day": 2},
-    {"unique": "Vote", "name": "Errand - Vote", "day": 2},
-    {"unique": "GetTree", "name": "Errand - Get Xmas Tree", "day": 2},
-    {"unique": "GetNapalm", "name": "Errand - Get Napalm", "day": 3},
-    {"unique": "GetKrotchy", "name": "Errand - Get Krotchy", "day": 3},
-    {"unique": "GetSteaks", "name": "Errand - Get Steaks", "day": 3},
-    {"unique": "PayTicket", "name": "Errand - Pay Ticket", "day": 3},
-    {"unique": "GetAlternator", "name": "Errand - Get Alternator", "day": 4},
-    {"unique": "PickupPackage", "name": "Errand - Pick Up Package", "day": 4},
-    {"unique": "GivePresent", "name": "Errand - Uncle Dave", "day": 4},
-    {"unique": "VisitClinic", "name": "Errand - Clinic", "day": 4},
+    _errand_row("GetPaycheck", "Pick Up Paycheck", 0),
+    _errand_row("CashPaycheck", "Cash Paycheck", 0),
+    _errand_row("GetMilk", "Get Milk", 0),
+    _errand_row("VisitPriest", "Confess Sins", 1),
+    _errand_row("GetSignatures", "Petition"),  # any day; not a Tuesday key
+    _errand_row("ReturnBook", "Return Book", 1),
+    _errand_row("GetGary", "Gary Autograph", 1),
+    _errand_row("VisitDad", "Piss on Dad", 2),
+    _errand_row("Vote", "Vote", 2),
+    _errand_row("GetTree", "Get Xmas Tree", 2),
+    _errand_row("GetNapalm", "Get Napalm", 3),
+    _errand_row("GetKrotchy", "Get Krotchy", 3),
+    _errand_row("GetSteaks", "Get Steaks", 3),
+    _errand_row("PayTicket", "Pay Ticket", 3),
+    _errand_row("GetAlternator", "Get Alternator", 4),
+    _errand_row("PickupPackage", "Pick Up Package", 4),
+    _errand_row("GivePresent", "Uncle Dave", 4),
+    _errand_row("VisitClinic", "Clinic", 4),
 ]
-
-MONDAY_STARTER_ERRANDS = (
-    "Errand - Pick Up Paycheck",
-    "Errand - Cash Paycheck",
-    "Errand - Get Milk",
-)
-
-# One of these is precollected for the YAML starting weekday. Petition is
-# any-day and is not a day key, so it is never a starter.
-STARTER_ERRANDS_BY_DAY = {
-    0: MONDAY_STARTER_ERRANDS,
-    1: (
-        "Errand - Confess Sins",
-        "Errand - Return Book",
-        "Errand - Gary Autograph",
-    ),
-    2: (
-        "Errand - Piss on Dad",
-        "Errand - Vote",
-        "Errand - Get Xmas Tree",
-    ),
-    3: (
-        "Errand - Get Napalm",
-        "Errand - Get Krotchy",
-        "Errand - Get Steaks",
-        "Errand - Pay Ticket",
-    ),
-    4: (
-        "Errand - Get Alternator",
-        "Errand - Pick Up Package",
-        "Errand - Uncle Dave",
-        "Errand - Clinic",
-    ),
-}
 
 # Guns/melee that Random Weapon can hand you at the start of the week.
 STARTING_WEAPONS = (
@@ -633,6 +613,40 @@ def errand_unique_from_item(name: str) -> str:
 def errand_item_names_for_day(day: int) -> list:
     return [e["name"] for e in ERRAND_UNLOCKS if e.get("day") == day]
 
+
+# One of these is precollected for the YAML starting weekday. Petition is
+# any-day and is not a day key, so it is never a starter.
+MONDAY_STARTER_ERRANDS = (
+    errand_item_name("GetPaycheck"),
+    errand_item_name("CashPaycheck"),
+    errand_item_name("GetMilk"),
+)
+STARTER_ERRANDS_BY_DAY = {
+    0: MONDAY_STARTER_ERRANDS,
+    1: (
+        errand_item_name("VisitPriest"),
+        errand_item_name("ReturnBook"),
+        errand_item_name("GetGary"),
+    ),
+    2: (
+        errand_item_name("VisitDad"),
+        errand_item_name("Vote"),
+        errand_item_name("GetTree"),
+    ),
+    3: (
+        errand_item_name("GetNapalm"),
+        errand_item_name("GetKrotchy"),
+        errand_item_name("GetSteaks"),
+        errand_item_name("PayTicket"),
+    ),
+    4: (
+        errand_item_name("GetAlternator"),
+        errand_item_name("PickupPackage"),
+        errand_item_name("GivePresent"),
+        errand_item_name("VisitClinic"),
+    ),
+}
+
 TORA_UNIQUES = (
     "Enter_TORABORA",
     "ToraMachete", "ToraWMD", "ToraNuke", "ToraRifle", "ToraCowHead",
@@ -700,12 +714,84 @@ def _enabled(loc: dict) -> bool:
     return True
 
 
+# Token hints insert the hunt weekday before the dash. Armory access still
+# matches when that tag is present.
+_HUNT_DAY_TAG = re.compile(
+    r" \((?:Monday|Tuesday|Wednesday|Thursday|Friday)\)$"
+)
+_HUNT_DAY_NAME = re.compile(
+    r"^(?P<map>.+?) \((?P<day>Monday|Tuesday|Wednesday|Thursday|Friday)\) - (?P<rest>.+)$"
+)
+_COP_ARMORY_NAME = re.compile(
+    r"^Police Station(?: \((?:Monday|Tuesday|Wednesday|Thursday|Friday)\))? - .*\bArmory(?: \d+)?$"
+)
+
+
+def with_hunt_day(name: str, day: int) -> str:
+    """'Greenbelt - Axe ...' -> 'Greenbelt (Tuesday) - Axe ...'."""
+    try:
+        day = int(day)
+    except (TypeError, ValueError):
+        return name
+    if day < 0 or day > 4 or " - " not in (name or ""):
+        return name
+    map_part, rest = name.split(" - ", 1)
+    map_part = _HUNT_DAY_TAG.sub("", map_part)
+    return f"{map_part} ({DAYS[day]}) - {rest}"
+
+
+def strip_hunt_day(name: str) -> str:
+    """Undo with_hunt_day. Names without a weekday tag are returned as-is."""
+    match = _HUNT_DAY_NAME.match(name or "")
+    if not match:
+        return name
+    return f"{match.group('map')} - {match.group('rest')}"
+
+
+def hunt_day_index(name: str) -> int | None:
+    """0-4 when the location name carries a hunt weekday, else None."""
+    match = _HUNT_DAY_NAME.match(name or "")
+    if not match:
+        return None
+    return DAYS.index(match.group("day"))
+
+
 def location_name_to_id():
-    return {loc["name"]: BASE_ID + i for i, loc in enumerate(LOCATIONS, start=1)}
+    """Base names keep their ids. Each token also has five weekday names.
+
+    Hints, the tracker, and the spoiler use the placed name, so a token
+    reads 'Greenbelt (Tuesday) - Axe in Wooden Fence Near Water Tank'.
+    The extra ids are appended so 1.1.1 location ids do not move.
+    """
+    ids = {loc["name"]: BASE_ID + i for i, loc in enumerate(LOCATIONS, start=1)}
+    nxt = BASE_ID + len(LOCATIONS) + 1
+    for loc in LOCATIONS:
+        if loc.get("kind") != "scrounge":
+            continue
+        base = loc["name"]
+        for day in range(5):
+            variant = with_hunt_day(base, day)
+            if variant == base or variant in ids:
+                continue
+            ids[variant] = nxt
+            nxt += 1
+    return ids
 
 
 def location_unique_to_name():
     return {loc["unique"]: loc["name"] for loc in LOCATIONS}
+
+
+def name_to_unique_lookup() -> dict[str, str]:
+    """Base names and weekday token names both map back to the pile unique."""
+    out: dict[str, str] = {}
+    for loc in LOCATIONS:
+        out[loc["name"]] = loc["unique"]
+        if loc.get("kind") != "scrounge":
+            continue
+        for day in range(5):
+            out[with_hunt_day(loc["name"], day)] = loc["unique"]
+    return out
 
 
 def item_name_to_id():
@@ -723,9 +809,6 @@ def enabled_locations():
 # The armory door opens only while the Cop Uniform item is worn. Hints name
 # that room "Armory", with an optional " 2" when two piles share the place.
 # The locker and evidence-room uniforms are tokens and are not the key.
-_COP_ARMORY_NAME = re.compile(r"^Police Station - .*\bArmory(?: \d+)?$")
-
-
 def requires_cop_uniform(name: str) -> bool:
     return bool(_COP_ARMORY_NAME.match(name or ""))
 

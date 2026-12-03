@@ -66,6 +66,9 @@ var travel int APStartDay;
 var travel bool bGotStartDay;
 var travel bool bStartDayApplied;
 var travel bool bNeedBreweryResync;
+var travel int TimeWarpUses;
+// Seconds with nothing on the errand list and no errand check still in logic.
+var travel int BKSeconds;
 // Grey list is session-only on APGameInfo. These used to travel and
 // Lootsanity GREY dumps made ExportText of GreyBlobs GPF on map change.
 var string GreyBlob;

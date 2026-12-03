@@ -48,7 +48,11 @@ class HintNameTests(unittest.TestCase):
                 self.assertEqual(entry["name"], hints.HINT_BY_UNIQUE[entry["unique"]])
             names.append(entry["name"])
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(data.LOCATIONS), len(data.location_name_to_id()))
+        ids = data.location_name_to_id()
+        self.assertEqual(len({loc["name"] for loc in data.LOCATIONS}), len(data.LOCATIONS))
+        for index, loc in enumerate(data.LOCATIONS, start=1):
+            self.assertEqual(ids[loc["name"]], data.BASE_ID + index)
+        self.assertEqual(len(ids), len(set(ids.values())))
 
     def test_authored_labels_resolve(self):
         self.assertEqual(hints.unmatched_hints(), [])
@@ -137,6 +141,8 @@ class HintNameTests(unittest.TestCase):
         self.assertFalse(data.requires_cop_uniform("Brewery - Cop Uniform Gimp Room"))
         self.assertFalse(data.requires_cop_uniform(
             "Clinic Area - Gas Can Polar Bear Patrol Armory"))
+        self.assertTrue(data.requires_cop_uniform(
+            "Police Station (Tuesday) - Dynamite Armory"))
         armory = [
             loc["name"] for loc in data.world_locations()
             if data.requires_cop_uniform(loc["name"])
@@ -148,6 +154,56 @@ class HintNameTests(unittest.TestCase):
             tracker.location_in_logic(armory[0], {"Cop Uniform"}, days, 0))
         self.assertTrue(tracker.location_in_logic(
             "Police Station - Cop Uniform Locker Room Locker", set(), days, 0))
+        tagged = "Police Station (Wednesday) - " + armory[0].split(" - ", 1)[1]
+        self.assertFalse(tracker.location_in_logic(tagged, set(), days, 0))
+        self.assertTrue(
+            tracker.location_in_logic(tagged, {"Cop Uniform"}, days, 0))
+
+    def test_errand_items_include_the_weekday(self):
+        self.assertEqual(data.errand_item_name("GetMilk"), "Monday Errand - Get Milk")
+        self.assertEqual(
+            data.errand_item_name("VisitPriest"), "Tuesday Errand - Confess Sins")
+        self.assertEqual(
+            data.errand_item_name("VisitDad"), "Wednesday Errand - Piss on Dad")
+        self.assertEqual(
+            data.errand_item_name("GetNapalm"), "Thursday Errand - Get Napalm")
+        self.assertEqual(
+            data.errand_item_name("VisitClinic"), "Friday Errand - Clinic")
+        self.assertEqual(
+            data.errand_item_name("GetSignatures"), "Any Day Errand - Petition")
+        for name in data.MONDAY_STARTER_ERRANDS:
+            self.assertIn(name, data.item_name_to_id())
+        self.assertEqual(
+            data.errand_item_names_for_day(0)[2], "Monday Errand - Get Milk")
+
+    def test_token_hints_include_the_hunt_day(self):
+        ids = data.location_name_to_id()
+        lookup = data.name_to_unique_lookup()
+        axe = None
+        for loc in data.LOCATIONS:
+            if loc["name"] == "Greenbelt - Axe in Wooden Fence Near Water Tank":
+                axe = loc
+                break
+        self.assertIsNotNone(axe)
+        shown = data.with_hunt_day(axe["name"], 1)
+        self.assertEqual(
+            shown, "Greenbelt (Tuesday) - Axe in Wooden Fence Near Water Tank")
+        self.assertEqual(data.strip_hunt_day(shown), axe["name"])
+        self.assertEqual(data.hunt_day_index(shown), 1)
+        self.assertIsNone(data.hunt_day_index(axe["name"]))
+        self.assertEqual(lookup[shown], axe["unique"])
+        self.assertGreater(ids[shown], data.BASE_ID + len(data.LOCATIONS))
+        self.assertEqual(data.with_hunt_day(shown, 1), shown)
+        token_count = 0
+        for loc in data.LOCATIONS:
+            if loc.get("kind") != "scrounge" or " - " not in loc["name"]:
+                continue
+            token_count += 1
+            for day in range(5):
+                variant = data.with_hunt_day(loc["name"], day)
+                self.assertIn(variant, ids)
+                self.assertEqual(lookup[variant], loc["unique"])
+        self.assertGreater(token_count, 100)
 
     def test_trap_selection_keeps_old_switch(self):
         all_traps = set(data.TRAP_NAMES)
@@ -160,6 +216,74 @@ class HintNameTests(unittest.TestCase):
             {"Piss Trap", "Gimp Trap"},
         )
         self.assertEqual(len(all_traps), 7)
+
+    def test_tracker_summary_counts_errands_apart_from_tokens(self):
+        token = next(
+            loc for loc in data.world_locations()
+            if loc.get("kind") == "scrounge"
+            and " - " in loc["name"]
+            and not data.requires_cop_uniform(loc["name"])
+        )
+        map_key = data.TOKEN_UNIQUE_TO_MAP[token["unique"]]
+        shown = data.with_hunt_day(token["name"], 0)
+        milk = data.errand_item_name("GetMilk")
+        dad = data.errand_item_name("VisitDad")
+        names = [
+            "Lucky Ganesh - Get Milk",
+            "Office Complex - Pick Up Paycheck",
+            "Cemetery - Piss on Dad",
+            "Money Shot Laundromat - Pickup Laundry",
+            "Home - End of the Week",
+            shown,
+        ]
+
+        in_logic, _missing, errands = tracker.tracker_summary(
+            self._tracker_ctx([milk], names, map_days={map_key: 0}))
+        self.assertEqual(errands, 1)
+        self.assertEqual(in_logic, 2)
+
+        in_logic, _missing, errands = tracker.tracker_summary(
+            self._tracker_ctx([milk, dad], names, map_days={map_key: 0}))
+        self.assertEqual(errands, 3)
+        self.assertEqual(in_logic, 4)
+
+        _in_logic, _missing, errands = tracker.tracker_summary(
+            self._tracker_ctx([], names, map_days={map_key: 0}))
+        self.assertEqual(errands, 0)
+
+    def _tracker_ctx(self, item_names, location_names, map_days):
+        class Lookup:
+            def __init__(self, table):
+                self.table = table
+
+            def lookup_in_game(self, index):
+                return self.table.get(int(index), "")
+
+        class NetItem:
+            def __init__(self, item):
+                self.item = item
+
+        item_ids = data.item_name_to_id()
+        loc_ids = data.location_name_to_id()
+        item_table = {}
+        items = []
+        for name in item_names:
+            item_id = item_ids[name]
+            item_table[item_id] = name
+            items.append(NetItem(item_id))
+        loc_table = {}
+        missing = []
+        for name in location_names:
+            loc_id = loc_ids[name]
+            loc_table[loc_id] = name
+            missing.append(loc_id)
+        return types.SimpleNamespace(
+            items_received=items,
+            item_names=Lookup(item_table),
+            missing_locations=missing,
+            location_names=Lookup(loc_table),
+            slot_data={"start_day": 0, "map_days": map_days},
+        )
 
 
 if __name__ == "__main__":
