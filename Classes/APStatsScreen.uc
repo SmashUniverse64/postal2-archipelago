@@ -28,11 +28,11 @@ function RenderScreen(canvas Canvas)
 	NearestFourByThree = GetPlayer().GetFourByThreeResolution(Canvas);
 	OffsetX = (Canvas.ClipX - NearestFourByThree) / 2;
 	sxl = LEFT_START_X;
-	sxr = RIGHT_START_X;
+	// Stock stats put the value at 0.7. Our values are sentences, so sit them closer.
+	sxr = 0.42;
 	sy = START_Y;
 
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Slot", G.ClipboardTitle());
-	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Link", G.ClipboardConnection());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Today", G.ClipboardDay());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Today's list", G.ClipboardErrandsLeft());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Any day", G.ClipboardPetition());
@@ -42,11 +42,16 @@ function RenderScreen(canvas Canvas)
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Hunt today", G.ClipboardHuntMaps());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Tokens here", G.ClipboardMapPickupsLeft());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Machines", G.ClipboardMapMachines());
-	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Weapons", G.ClipboardWeapons());
+	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Time Warps", G.ClipboardTimeWarps());
+	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Time BK'd", G.ClipboardBKTime());
+	DrawWeapons(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, G.ClipboardWeapons());
 
-	sy += INC_Y;
-	MyFont.DrawTextEx(Canvas, NearestFourByThree, OffsetX + (sxl * NearestFourByThree), sy * Canvas.ClipY,
-		"Time Warp from inventory to change days. Later days can add more tokens.", 0, false, EJ_Left);
+	if (sy < 0.90)
+	{
+		sy += INC_Y;
+		MyFont.DrawTextEx(Canvas, NearestFourByThree, OffsetX + (sxl * NearestFourByThree), sy * Canvas.ClipY,
+			"Throw Time Warp to change days.", 0, false, EJ_Left);
+	}
 }
 
 function DrawBackground(canvas Canvas)
@@ -88,13 +93,37 @@ function DrawKV(canvas Canvas, float Width, float OffsetX, float sxl, float sxr,
 	if (RightText == "")
 		return;
 	Rest = RightText;
-	Line = ClipChop(Rest, 28);
+	Line = ClipChop(Rest, 46);
 	DrawRow(Canvas, Width, OffsetX, sxl, sxr, sy, LeftText, Line);
 	sy += INC_Y;
 	while (Rest != "")
 	{
-		Line = ClipChop(Rest, 28);
+		Line = ClipChop(Rest, 46);
 		DrawRow(Canvas, Width, OffsetX, sxl, sxr, sy, "", Line);
+		sy += INC_Y;
+	}
+}
+
+function DrawWeapons(canvas Canvas, float Width, float OffsetX, float sxl, float sxr, out float sy, string Weapons)
+{
+	local string Rest, Line;
+
+	if (Weapons == "")
+		return;
+	// A short status stays on one row. The unlock list is drawn full width
+	// so it does not wrap once per weapon under the right-hand column.
+	if (InStr(Weapons, ",") == -1)
+	{
+		DrawKV(Canvas, Width, OffsetX, sxl, sxr, sy, "Weapons", Weapons);
+		return;
+	}
+	DrawRow(Canvas, Width, OffsetX, sxl, sxr, sy, "Weapons", "");
+	sy += INC_Y;
+	Rest = Weapons;
+	while (Rest != "")
+	{
+		Line = ClipChop(Rest, 62);
+		DrawRow(Canvas, Width, OffsetX, sxl, sxr, sy, Line, "");
 		sy += INC_Y;
 	}
 }

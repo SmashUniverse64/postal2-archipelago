@@ -22,7 +22,8 @@ from .data import (
     errands_for_day,
     item_name_to_id,
     location_name_to_id,
-    location_unique_to_name,
+    name_to_unique_lookup,
+    with_hunt_day,
     choose_scrounge,
     choose_day_order,
     normalize_day_order,
@@ -144,7 +145,7 @@ class Postal2World(World):
             for loc in active:
                 if loc["day"] != i:
                     continue
-                loc_name = loc["name"]
+                loc_name = self._placed_name(loc)
                 loc = Postal2Location(
                     self.player,
                     loc_name,
@@ -206,7 +207,7 @@ class Postal2World(World):
                 return errand_item_flow_ok(int(item_day), int(loc_day), order)
 
             add_item_rule(
-                self.multiworld.get_location(loc["name"], player),
+                self.multiworld.get_location(self._placed_name(loc), player),
                 _item_ok,
             )
         for loc in active:
@@ -214,7 +215,7 @@ class Postal2World(World):
             if not errand_item:
                 continue
             set_rule(
-                self.multiworld.get_location(loc["name"], player),
+                self.multiworld.get_location(self._placed_name(loc), player),
                 lambda state, need=errand_item, p=player: state.has(need, p),
             )
         present = {loc["name"] for loc in active}
@@ -243,9 +244,16 @@ class Postal2World(World):
             if not requires_cop_uniform(loc["name"]):
                 continue
             add_rule(
-                self.multiworld.get_location(loc["name"], player),
+                self.multiworld.get_location(self._placed_name(loc), player),
                 _has_cop_uniform,
             )
+
+    def _placed_name(self, loc: dict) -> str:
+        """Token checks include the seed's hunt weekday. Other checks do not."""
+        name = loc["name"]
+        if loc.get("kind") == "scrounge":
+            return with_hunt_day(name, int(loc.get("day", 0) or 0))
+        return name
 
     def create_item(self, item: str) -> Postal2Item:
         classification = ItemClassification.filler
@@ -315,7 +323,7 @@ class Postal2World(World):
         return "Spare Ammo"
 
     def fill_slot_data(self) -> dict:
-        n2u = {v: k for k, v in location_unique_to_name().items()}
+        n2u = name_to_unique_lookup()
         token_u = set(getattr(self, "scrounge_uniques", None) or [])
         grey = []
         prog = ItemClassification.progression

@@ -408,12 +408,17 @@ function HandleLine(string Line)
 		&& Cmd != "UNLOCK" && Cmd != "FILLER" && Cmd != "WELCOME"
 		&& Cmd != "SEED" && Cmd != "CHECKEDEND" && Cmd != "SCROUNGECLEAR"
 		&& Cmd != "TRACKER" && Cmd != "GREY" && Cmd != "GREYCLEAR"
-		&& Cmd != "GREYEND")
+		&& Cmd != "GREYEND" && Cmd != "SLOT")
 		log("Archipelago: recv "$Cmd$" "$Arg, 'Archipelago');
 
 	if (Cmd == "WELCOME")
 	{
 		log("Archipelago: Postal 2 Client ready", 'Archipelago');
+	}
+	else if (Cmd == "SLOT")
+	{
+		if (APGame != None)
+			APGame.SetSlotLabel(Arg);
 	}
 	else if (Cmd == "UNLOCK")
 	{
@@ -530,13 +535,23 @@ function HandleLine(string Line)
 	}
 	else if (Cmd == "TRACKER")
 	{
-		i = InStr(Arg, " ");
 		if (APGame == None)
 			return;
+		// "inlogic missing" or "inlogic missing errands". A missing third
+		// field leaves the errand count unknown.
+		i = InStr(Arg, " ");
 		if (i == -1)
-			APGame.SetTrackerCounts(int(Arg), 0);
+			APGame.SetTrackerCounts(int(Arg), 0, -1);
 		else
-			APGame.SetTrackerCounts(int(Left(Arg, i)), int(Mid(Arg, i + 1)));
+		{
+			Amt = int(Left(Arg, i));
+			Rest = Mid(Arg, i + 1);
+			i = InStr(Rest, " ");
+			if (i == -1)
+				APGame.SetTrackerCounts(Amt, int(Rest), -1);
+			else
+				APGame.SetTrackerCounts(Amt, int(Left(Rest, i)), int(Mid(Rest, i + 1)));
+		}
 	}
 	else if (Cmd == "SENT")
 	{

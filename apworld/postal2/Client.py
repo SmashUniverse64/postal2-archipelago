@@ -19,6 +19,9 @@ from .data import (
     is_machine_check,
     location_name_to_id,
     location_unique_to_name,
+    name_to_unique_lookup,
+    with_hunt_day,
+    TOKEN_UNIQUE_TO_MAP,
 )
 from .tracker import in_logic_rows, tracker_summary
 
@@ -35,7 +38,7 @@ LOCATION_ALIASES = {
 
 UNIQUE_TO_NAME = location_unique_to_name()
 UNIQUE_UPPER_TO_NAME = {k.upper(): v for k, v in UNIQUE_TO_NAME.items()}
-NAME_TO_UNIQUE = {v: k for k, v in UNIQUE_TO_NAME.items()}
+NAME_TO_UNIQUE = name_to_unique_lookup()
 NAME_TO_ID = location_name_to_id()
 ITEM_GRANT = item_name_to_grant()
 CHECKED_LINE_CAP = 720
@@ -278,7 +281,62 @@ def _build_context_class():
             self._granted_count = len(self.items_received)
             await self._push_tracker()
 
+        def _slot_label(self) -> str:
+            name = ""
+            if self.slot and self.player_names:
+                name = self.player_names.get(int(self.slot)) or ""
+            if not name:
+                name = self.auth or ""
+            return " ".join(str(name).replace("\r", " ").replace("\n", " ").split())
+
+        async def _send_slot_label(self) -> None:
+            name = self._slot_label()
+            if name:
+                await self.send_game("SLOT " + name)
+
+        def _known_location_ids(self) -> set[int]:
+            known: set[int] = set()
+            for bucket in (
+                self.missing_locations,
+                self.checked_locations,
+                self.locations_checked,
+            ):
+                for loc_id in list(bucket or ()):
+                    known.add(int(loc_id))
+            return known
+
+        def _location_id_for_check(self, unique: str, base_name: str) -> int:
+            """Prefer this seed's hunt-day name. 1.1.1 seeds still use the base id."""
+            known = self._known_location_ids()
+            candidates: list[int] = []
+            day = None
+            mk = TOKEN_UNIQUE_TO_MAP.get(unique, "")
+            days = (self.slot_data or {}).get("map_days") or {}
+            if mk and mk in days:
+                try:
+                    day = int(days[mk])
+                except (TypeError, ValueError):
+                    day = None
+            if day is not None and 0 <= day <= 4:
+                variant = NAME_TO_ID.get(with_hunt_day(base_name, day))
+                if variant:
+                    candidates.append(int(variant))
+            base_id = NAME_TO_ID.get(base_name)
+            if base_id:
+                candidates.append(int(base_id))
+            for loc_id in candidates:
+                if loc_id in known:
+                    return loc_id
+            # Connected packet has not filled the slot's locations yet.
+            # Sending the base id would miss a 1.1.2 token. Wait and retry.
+            if not known:
+                return 0
+            if base_id:
+                return int(base_id)
+            return candidates[0] if candidates else 0
+
         async def _send_options(self) -> None:
+            await self._send_slot_label()
             slot = self.slot_data or {}
             start_day = int(slot.get("start_day", 0) or 0)
             if start_day < 0:
@@ -431,11 +489,11 @@ def _build_context_class():
         async def _push_tracker(self) -> None:
             if not self.slot:
                 return
-            n, missing = tracker_summary(self)
+            n, missing, errands = tracker_summary(self)
             if n != self._tracker_in_logic:
                 logger.debug("Tracker: %s in logic, %s remaining", n, missing)
             self._tracker_in_logic = n
-            await self.send_game("TRACKER " + str(n) + " " + str(missing))
+            await self.send_game("TRACKER " + str(n) + " " + str(missing) + " " + str(errands))
 
         def _vendor_hint_line(self, unique: str, flags: int, price: int, name: str) -> str:
             clean = str(name).replace("\r", " ").replace("\n", " ").strip()
@@ -573,7 +631,11 @@ def _build_context_class():
                 logger.info("CHECK %s (not in AP location table)", unique)
                 await self.send_game(f"SENT {unique}")
                 return
-            loc_id = NAME_TO_ID[ap_name]
+            loc_id = self._location_id_for_check(unique, ap_name)
+            if not loc_id:
+                if unique not in self._check_queue and len(self._check_queue) < 800:
+                    self._check_queue.append(unique)
+                return
             self.locations_checked.add(loc_id)
             if not self._ap_ready or not self._server_socket_up():
                 if unique not in self._check_queue and len(self._check_queue) < 800:
@@ -619,7 +681,7 @@ def _build_context_class():
                 await self.disconnect()
             elif cmd == "GOAL":
                 await self.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}])
-                await self.send_game("MSG Friday complete — goal sent.")
+                await self.send_game("MSG Game complete. Congratulations!")
             elif cmd in ("RESYNC", "CATCHUP"):
                 if not self.slot:
                     if cmd == "RESYNC":

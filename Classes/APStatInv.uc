@@ -1,5 +1,28 @@
 class APStatInv extends StatInv;
 
+state Activated
+{
+	function LookAtIt()
+	{
+		local P2Player Player;
+		local APGameInfo G;
+
+		Player = P2Player(P2Pawn(Owner).Controller);
+		if (Player == None)
+			return;
+		TurnOffHints();
+		G = APGameInfo(Player.Level.Game);
+		if (G != None)
+			G.ShowClipboard(Player);
+		else
+			Player.DisplayStats();
+	}
+
+Begin:
+	LookAtIt();
+	GotoState('');
+}
+
 defaultproperties
 {
 	PowerupName="Archipelago Clipboard"

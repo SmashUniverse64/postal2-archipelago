@@ -10,14 +10,18 @@ from .data import (
     DAYS,
     MAPS,
     TOKEN_UNIQUE_TO_MAP,
+    ERRAND_UNIQUES,
     errand_item_name,
     errand_item_names_for_day,
     errands_for_day,
+    hunt_day_index,
     requires_cop_uniform,
+    strip_hunt_day,
     world_locations,
 )
 
 _LOC_META: dict[str, dict] | None = None
+_ERRAND_UNIQUE_SET = set(ERRAND_UNIQUES)
 
 
 def _meta() -> dict[str, dict]:
@@ -53,10 +57,11 @@ def day_open(items: set[str], day: int, start_day: int = 0) -> bool:
 
 
 def dad_reachable(items: set[str], start_day: int = 0) -> bool:
-    return day_open(items, 2, start_day) and "Errand - Piss on Dad" in items
+    return day_open(items, 2, start_day) and errand_item_name("VisitDad") in items
 
 
 def location_in_logic(name: str, items: set[str], map_days=None, start_day: int = 0) -> bool:
+    name = strip_hunt_day(name)
     meta = _meta().get(name)
     unique = meta["unique"] if meta else ""
     day = int(meta["day"]) if meta else 0
@@ -108,14 +113,29 @@ def in_logic_rows(ctx) -> list[tuple[int, str]]:
             continue
         if not name or not location_in_logic(name, items, map_days, start_day):
             continue
-        meta = _meta().get(name)
-        day = int(meta["day"]) if meta else 0
+        tagged = hunt_day_index(name)
+        if tagged is not None:
+            day = tagged
+        else:
+            meta = _meta().get(strip_hunt_day(name))
+            day = int(meta["day"]) if meta else 0
         rows.append((day, name))
     rows.sort(key=lambda r: (r[0], r[1].lower()))
     return rows
 
 
-def tracker_summary(ctx) -> tuple[int, int]:
+def tracker_summary(ctx) -> tuple[int, int, int]:
+    """In-logic count, missing count, and in-logic errand checks.
+
+    The third number is campaign errands only. Tokens, machines, and the
+    Friday goal do not count.
+    """
     rows = in_logic_rows(ctx)
     missing = len(getattr(ctx, "missing_locations", ()) or ())
-    return len(rows), missing
+    meta = _meta()
+    errands = 0
+    for _day, name in rows:
+        loc = meta.get(strip_hunt_day(name))
+        if loc and loc.get("unique") in _ERRAND_UNIQUE_SET:
+            errands += 1
+    return len(rows), missing, errands

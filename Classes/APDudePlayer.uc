@@ -164,7 +164,7 @@ function bool WaitingForAPClient()
 	local APGameInfo G;
 
 	G = APGameInfo(Level.Game);
-	return (G != None && G.IsWaitingForAPClient());
+	return (G != None && (G.IsWaitingForAPClient() || G.DifficultyHoldsPlayer()));
 }
 
 simulated function bool PressingFire()

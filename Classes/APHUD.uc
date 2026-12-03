@@ -6,7 +6,40 @@ class APHUD extends AWWrapHUD;
 simulated function DrawHUD(canvas Canvas)
 {
 	Super.DrawHUD(Canvas);
+	DrawDifficultyLock(Canvas);
 	DrawClientGate(Canvas);
+}
+
+simulated function DrawDifficultyLock(canvas Canvas)
+{
+	local APGameInfo G;
+	local color Gold, White;
+	local float y;
+	local string Name;
+
+	G = APGameInfo(Level.Game);
+	if (G == None || !G.DifficultyHoldsPlayer())
+		return;
+	if (MyFont == None || Canvas == None)
+		return;
+	Name = G.BlockedDifficultyName();
+	Gold.R = 255;
+	Gold.G = 210;
+	Gold.B = 40;
+	Gold.A = 255;
+	White.R = 230;
+	White.G = 230;
+	White.B = 230;
+	White.A = 255;
+	y = Canvas.ClipY * 0.36;
+	MyFont.DrawTextEx(Canvas, Canvas.ClipX, Canvas.ClipX * 0.5, y,
+		"This mod does not currently support "$Name$".", 1, false, EJ_Center, Gold);
+	y = y + Canvas.ClipY * 0.045;
+	MyFont.DrawTextEx(Canvas, Canvas.ClipX, Canvas.ClipX * 0.5, y,
+		"Liebermode through Insane-o is supported presently.", 0, false, EJ_Center, White);
+	y = y + Canvas.ClipY * 0.035;
+	MyFont.DrawTextEx(Canvas, Canvas.ClipX, Canvas.ClipX * 0.5, y,
+		"Higher difficulty support coming soon!", 0, false, EJ_Center, White);
 }
 
 simulated function DrawClientGate(canvas Canvas)
@@ -16,7 +49,7 @@ simulated function DrawClientGate(canvas Canvas)
 	local float y;
 
 	G = APGameInfo(Level.Game);
-	if (G == None || !G.IsWaitingForAPClient())
+	if (G == None || !G.IsWaitingForAPClient() || G.DifficultyHoldsPlayer())
 		return;
 	if (MyFont == None || Canvas == None)
 		return;
