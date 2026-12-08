@@ -7065,6 +7065,26 @@ function bool StoryWarpUnlocked(int Slot)
 	return false;
 }
 
+// Leaving the map is what opens these during play. A catch-up (load, or the
+// client pushing CHECKED) can complete the errand in a save that never took
+// that exit. The same flags drive Time Warp slots 6, 7, 8, 9, and 0.
+function UnlockStoryWarpsFromErrands()
+{
+	local APGameState GS;
+
+	GS = APState();
+	if (GS == None)
+		return;
+	if (HasRecordedCheck("PickupPackage"))
+		GS.bWarpParcel = true;
+	if (HasRecordedCheck("ReturnBook"))
+		GS.bWarpLibrary = true;
+	if (HasRecordedCheck("GetNapalm"))
+		GS.bWarpNapalm = true;
+	if (HasRecordedCheck("VisitDad") && HasRecordedCheck("PickupLaundry"))
+		GS.bWarpBrewery = true;
+}
+
 function string TimeWarpStoryLine(int Slot)
 {
 	local string Line;
@@ -10126,6 +10146,7 @@ function PollWorldChecks()
 		NextGlowUpdate = 0;
 		RemoveCollectedWorldPickups();
 		ApplyGatedErrands(true);
+		UnlockStoryWarpsFromErrands();
 		if (GetPlayer() != None && P2Pawn(GetPlayer().Pawn) != None)
 			ReapplyUnlocks(P2Pawn(GetPlayer().Pawn));
 		RestoreErrandPickupsOnMap();
