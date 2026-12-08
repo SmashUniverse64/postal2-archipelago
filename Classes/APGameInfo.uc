@@ -145,6 +145,8 @@ event PostTravel(P2Pawn PlayerPawn)
 	GS = APState();
 	if (GS != None && GS.bNeedBreweryResync)
 		FinishBreweryEscape(PlayerPawn);
+	// Finish can put the suit back on. Drop it again when laundry is already recorded.
+	ReleaseKeepGimpAfterLaundry();
 	if (ShouldKeepGimp())
 		EnforceKeepGimp(PlayerPawn);
 	EnsureLaundryWhileGimped();
@@ -179,6 +181,8 @@ event PostLoadGame()
 	{
 		SanitizeDudeInventory(P2Pawn(GetPlayer().Pawn));
 		SwapStatsClipboard(P2Pawn(GetPlayer().Pawn));
+		// Before unlocks are reapplied, or a stuck suit swallows the cop uniform.
+		ReleaseKeepGimpAfterLaundry();
 		ReapplyUnlocks(P2Pawn(GetPlayer().Pawn));
 		if (ShouldKeepGimp())
 			EnforceKeepGimp(P2Pawn(GetPlayer().Pawn));
@@ -191,6 +195,7 @@ event PostLoadGame()
 	{
 		EnsureEscapeClothes(P2Pawn(GetPlayer().Pawn));
 		ApplyWarpLockGimp();
+		ReleaseKeepGimpAfterLaundry();
 		SanitizeDudeInventory(P2Pawn(GetPlayer().Pawn));
 		StripDuplicateWeapons(P2Pawn(GetPlayer().Pawn));
 		GiveTimeWarp(P2Pawn(GetPlayer().Pawn));
@@ -1772,12 +1777,56 @@ function PutOnKeepGimp()
 		ShowAPMessage("Walk home in the gimp suit to get your clothes back.");
 }
 
+// First visit to the brewery, before the exit sets bWarpBrewery.
+function bool InBreweryEscape()
+{
+	local APGameState GS;
+
+	GS = APState();
+	return (MapKey() ~= "BREWERY" && (GS == None || !GS.bWarpBrewery));
+}
+
+// bKeepGimp clears only when PickupLaundry is recorded. RecordCheck ignores
+// a check that is already in the blob, so laundry done before the brewery
+// (the clothes pile sends it while the errand is still inactive) used to
+// leave the suit on forever. Cop clothes and IAmTheLaw then become another
+// gimp suit, because the tick puts the lock back on.
+// Inside that first brewery visit the suit is a map trap and comes off at
+// the door. Anywhere else it comes off now. No new travel field: the old
+// flag is enough, and a new one would shift the .usa blob.
+function ReleaseKeepGimpAfterLaundry()
+{
+	local P2Pawn Dude;
+	local bool bWasKeep;
+
+	if (!HasRecordedCheck("PickupLaundry"))
+		return;
+	bWasKeep = ShouldKeepGimp();
+	if (InBreweryEscape())
+	{
+		if (!bWasKeep)
+			return;
+		SetKeepGimp(false);
+		if (!IsGimpTrapLocked())
+			StartGimpTrap();
+		return;
+	}
+	if (!bWasKeep)
+		return;
+	SetKeepGimp(false);
+	if (GetPlayer() != None)
+		Dude = P2Pawn(GetPlayer().Pawn);
+	ClearGimpTrap(Dude, true);
+	ShowAPMessage("Laundry's already done. The gimp suit comes off.");
+}
+
 function ApplyWarpLockGimp()
 {
 	local string K;
 	local APGameState GS;
 	local P2Pawn Dude;
 
+	ReleaseKeepGimpAfterLaundry();
 	GS = APState();
 	K = MapKey();
 	if (GetPlayer() != None)
@@ -1800,14 +1849,21 @@ function ApplyWarpLockGimp()
 	}
 	if (IsGimpTrapLocked())
 	{
-		if (K ~= "BREWERY" && (GS == None || !GS.bWarpBrewery))
+		// Do not promote a map trap into the permanent lock once laundry
+		// can no longer clear it.
+		if (InBreweryEscape() && !HasRecordedCheck("PickupLaundry"))
 			PutOnKeepGimp();
 		return;
 	}
 	if (K ~= "LIBRARY2" && (GS == None || !GS.bWarpLibrary))
 		StartGimpTrap();
-	else if (K ~= "BREWERY" && (GS == None || !GS.bWarpBrewery))
-		PutOnKeepGimp();
+	else if (InBreweryEscape())
+	{
+		if (HasRecordedCheck("PickupLaundry"))
+			StartGimpTrap();
+		else
+			PutOnKeepGimp();
+	}
 	else if (K ~= "NAPALM" && HasRecordedCheck("GetNapalm") && (GS == None || !GS.bWarpNapalm))
 	{
 		if (GS != None)
@@ -1909,6 +1965,7 @@ function TickKeepGimp()
 {
 	local P2Pawn Dude;
 
+	ReleaseKeepGimpAfterLaundry();
 	if (!ShouldKeepGimp())
 		return;
 	if (GetPlayer() != None)
@@ -4151,7 +4208,12 @@ function MarkBreweryExitIfNeeded(string URL, PlayerController PC)
 		GS.bWarpBrewery = true;
 		GS.bNeedBreweryResync = true;
 	}
-	PutOnKeepGimp();
+	// The exit flag makes InBreweryEscape false while this map is still up.
+	// A permanent lock here cannot be cleared if laundry is already recorded.
+	if (HasRecordedCheck("PickupLaundry"))
+		SetKeepGimp(false);
+	else
+		PutOnKeepGimp();
 	if (PC != None)
 		Dude = P2Pawn(PC.Pawn);
 	if (Dude != None)
@@ -4169,9 +4231,22 @@ function FinishBreweryEscape(P2Pawn Dude)
 	GS = APState();
 	if (GS != None)
 		GS.bNeedBreweryResync = false;
-	PutOnKeepGimp();
-	RestoreAPLoadout(Dude);
-	EnforceKeepGimp(Dude);
+	if (HasRecordedCheck("PickupLaundry"))
+	{
+		SetKeepGimp(false);
+		RestoreAPLoadout(Dude);
+		if (IsGimpTrapLocked() || WearingGimp())
+		{
+			ClearGimpTrap(Dude, true);
+			ShowAPMessage("Laundry's already done. The gimp suit comes off.");
+		}
+	}
+	else
+	{
+		PutOnKeepGimp();
+		RestoreAPLoadout(Dude);
+		EnforceKeepGimp(Dude);
+	}
 	SendCheck("BreweryRestore");
 	LastCatchUpTime = 0;
 	RequestCatchUp();
