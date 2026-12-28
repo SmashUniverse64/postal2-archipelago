@@ -21,8 +21,6 @@ Which loot locations become tokens is chosen **per seed**. **Max Tokens Per Map*
 
 New for 1.2.0: **Item previews!** These appear as you approach an AP token. If the reward is from Postal 2, the logo fades into a floating, rotating version of that item, even when it belongs to another Postal 2 player. Spare Ammo appears as a floating machine gun magazine, regardless of which weapon gets the ammo. Errands show their associated items or landmarks, and Warp Points show a red map pin with the Archipelago logo. Be careful; Traps disguise themselves as Spare Ammo pickups. For rewards from other games, the logo turns into a 3D Archipelago token and keeps its color or grey shading depending on the item.
 
-New for 1.2.0: **Lootsanity** (off by default) turns every eligible loot pile into a separate check on its map's hunt day. This overrides `max_tokens` and the normal spacing rule, drawing from 2,896 eligible loot piles across 27 maps before hunt-day restrictions. Nearby logos remain visible even when only the closest few cast light. Only works for world versions 1.2.0 and up.
-
 Every weekday you unlock, you gain access to 'Hunt Maps,' maps seeded with AP Tokens. View your currently unlocked Hunt Maps using your map. Visiting these hunt maps on their chosen day counts as a check. Keep in mind that you can only see AP Tokens (and collect the visit check) on each map on its chosen day, so make sure you're on the correct day to grab them all!
 
 Does that sound daunting? It might be if you aren't familiar with all the loot locations, so the mod includes features designed to help with the hunting process! The YAML options **Token Glow** and **Token Heartbeat** make it easier to find remaining AP Tokens. In addition, there's a new **Hint Flare** item that fires a rocket from every AP Token on the current map into the sky. Follow the sound and the resulting boom!
@@ -56,6 +54,10 @@ Use Time Warp to see your unlocked days and their errands. Press **1-5** to choo
 Keys **6-0** return to Library, Burning Library, Brewery, Napalm Factory, and Parcel Center after you leave those maps once. This is in case you miss any AP tokens during your first visit!
 
 ## YAML options
+
+### Lootsanity
+
+New for 1.2.0: **Lootsanity** (off by default) turns every eligible loot pile into a separate check on its map's hunt day. This overrides `max_tokens` and the normal spacing rule, drawing from 2,896 eligible loot piles across 27 maps before hunt-day restrictions. Nearby logos remain visible even when only the closest few cast light. Only works for world versions 1.2.0 and up.
 
 ### Weapon Unlocks
 
