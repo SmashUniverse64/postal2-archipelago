@@ -6,7 +6,7 @@ import math
 import re
 from collections import defaultdict
 
-from .catalog import SCROUNGE_CATALOG
+from .catalog import ADDITIONAL_SCROUNGE_CATALOG, SCROUNGE_CATALOG
 from .hint_names import EXTRA_SCROUNGE_CATALOG, apply_hint_names
 
 GAME_NAME = "Postal 2"
@@ -15,7 +15,7 @@ BASE_ID = 232000
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
 
 # Next-day progression items. Monday needs Tuesday to sleep, and so on.
-# Friday has no Saturday gate — finishing Friday errands is the goal.
+# Friday has no Saturday gate â€” finishing Friday errands is the goal.
 DAY_GATES = ("Tuesday", "Wednesday", "Thursday", "Friday")
 
 # YAML Max Tokens Per Map. Each playable map rolls TOKEN_CAP_MIN through the
@@ -40,9 +40,8 @@ TOKEN_CAP_DEFAULT = 12
 #   Mon: Home, Main Street, Ghetto, Greenbelt, Estates, Office Complex,
 #        Police, Sewers, Clinic Area, Industrial Area
 #        (Tora physically open; hunt biased later)
-#   Tue: Library, Library Interior, East/West Mall, Trainyard
-#   Wed: Forest, Brewery, Church hunts (map is visitable Tuesday for confession;
-#        cemetery gate is Wednesday, so scrounge waits)
+#   Tue: Library, Library Interior, East/West Mall, Trainyard, Church, Earl's Elephant Farm via the Ghetto
+#   Wed: Forest, Brewery, cemetery side of Church
 # Clinic/Industrial stay physically open Monday; MAPS[].day 2 only delays hunts.
 #   Thu: Napalm Factory, Napalm Factory Exterior, Meat World, Suburbs East
 #   Fri: Compound, Parcel Center, Junkyard
@@ -64,7 +63,7 @@ MAPS = [
     {"key": "LIBRARY2", "name": "Library Interior", "day": 1, "pickups": 12, "visit": "LIBRARY"},
     {"key": "EASTMALL", "name": "East Mall", "day": 1, "pickups": 12},
     {"key": "WESTMALL", "name": "West Mall", "day": 1, "pickups": 12},
-    {"key": "CHURCH", "name": "Church", "day": 2, "pickups": 12},
+    {"key": "CHURCH", "name": "Church", "day": 1, "pickups": 12},
     {"key": "FOREST", "name": "Forest", "day": 2, "pickups": 12},
     {"key": "BREWERY", "name": "Brewery", "day": 2, "pickups": 12},
     {"key": "NAPALM", "name": "Napalm Factory", "day": 3, "pickups": 12},
@@ -76,11 +75,13 @@ MAPS = [
     {"key": "COMPOUND", "name": "Compound", "day": 4, "pickups": 12},
     {"key": "PARCELCENTER", "name": "Parcel Center", "day": 4, "pickups": 12},
     {"key": "JUNKYARD", "name": "Junkyard", "day": 4, "pickups": 12},
+    # The Ghetto tunnel opens Tuesday. The Forest end opens Wednesday.
+    {"key": "PARADE", "name": "Earl's Elephant Farm", "day": 1, "pickups": 7},
 ]
 
 
 # ATF/fast-food machines. VUSE = open menu. Each machine can sell up to
-# VENDOR_BUY_SLOTS_MAX unique AP parcels (VBUY_MAP_01 … _05). YAML
+# VENDOR_BUY_SLOTS_MAX unique AP parcels (VBUY_MAP_01 â€¦ _05). YAML
 # vending_slots is the per-seed maximum; generate rolls 0..that per machine.
 VENDOR_CAPS = {
     "GREENBELT1": 1,
@@ -583,7 +584,7 @@ def counts_as_grey_check(unique: str, token_uniques) -> bool:
     return unique in token_uniques
 
 
-# Errands that do not block sleeping (none — vanilla to-do list is required)
+# Errands that do not block sleeping (none â€” vanilla to-do list is required)
 SLEEP_SKIP_UNIQUES = set()
 
 # Calendar weekday each errand belongs to (0=Mon). Placement uses the seed's
@@ -763,18 +764,30 @@ def location_name_to_id():
     reads 'Greenbelt (Tuesday) - Axe in Wooden Fence Near Water Tank'.
     The extra ids are appended so 1.1.1 location ids do not move.
     """
-    ids = {loc["name"]: BASE_ID + i for i, loc in enumerate(LOCATIONS, start=1)}
-    nxt = BASE_ID + len(LOCATIONS) + 1
+    # Existing bases and weekdays are two consecutive ID ranges. Allocate
+    # each new pile together with its five days after both ranges.
+    added = {row["unique"] for row in ADDITIONAL_SCROUNGE_CATALOG}
+    ids = {}
+    # The farm already has seven piles. Its new visit must follow every
+    # existing base and weekday ID, even though it is listed with entrances.
+    appended = []
+    for loc in LOCATIONS:
+        if loc["unique"] == "Enter_PARADE":
+            appended.append(loc["name"])
+        elif loc["unique"] not in added:
+            ids[loc["name"]] = BASE_ID + len(ids) + 1
     for loc in LOCATIONS:
         if loc.get("kind") != "scrounge":
             continue
         base = loc["name"]
+        if loc["unique"] in added:
+            ids[base] = BASE_ID + len(ids) + 1
         for day in range(5):
             variant = with_hunt_day(base, day)
-            if variant == base or variant in ids:
-                continue
-            ids[variant] = nxt
-            nxt += 1
+            if variant not in ids:
+                ids[variant] = BASE_ID + len(ids) + 1
+    for name in appended:
+        ids[name] = BASE_ID + len(ids) + 1
     return ids
 
 
@@ -811,6 +824,27 @@ def enabled_locations():
 # The locker and evidence-room uniforms are tokens and are not the key.
 def requires_cop_uniform(name: str) -> bool:
     return bool(_COP_ARMORY_NAME.match(name or ""))
+
+
+def is_burning_library_check(unique: str) -> bool:
+    # The map entrance has no map field. Both catalogs use the same map key.
+    return unique == "Enter_LIBRARY2" or TOKEN_UNIQUE_TO_MAP.get(unique) == "LIBRARY2"
+
+
+CHURCH_CONTAINER_MEDKITS = frozenset({
+    "SC_CHURCH_MedKitPickup_10",
+    "SC_CHURCH_MedKitPickup_11",
+    "SC_CHURCH_MedKitPickup_12",
+})
+
+
+def required_check_errand(unique: str) -> str | None:
+    # Another Tuesday errand can unlock the day without starting either scene.
+    if is_burning_library_check(unique):
+        return errand_item_name("ReturnBook")
+    if unique in CHURCH_CONTAINER_MEDKITS:
+        return errand_item_name("VisitPriest")
+    return None
 
 
 def world_locations(
@@ -918,8 +952,7 @@ for _loc in LOCATIONS:
     _seen_loc_names[_n] = _u
 del _seen_loc_names, _loc, _n, _u
 
-# Current-catalog uniques that must never be chosen. Coords below are the
-# durable identity if the catalog is regenerated (suffix numbers can shift).
+# Keep retired rows for ID stability. Only genuine exclusions belong here.
 BLOCKED_SCROUNGE_UNIQUES = frozenset({
     "SC_SUBURBS-3_MedKitPickup_15",  # Home, past a load zone
     "SC_SUBURBS-3_KevlarPickup_06",  # Home, past a load zone
@@ -927,40 +960,9 @@ BLOCKED_SCROUNGE_UNIQUES = frozenset({
     "SC_SUBURBS-3_GrenadePickup_14",  # Home, past a load zone
     "SC_SUBURBS-3_PistolPickup_08",  # Home, same load-zone pocket as Kevlar 6
     "SC_SUBURBS-3_PistolPickup_09",  # Home, same load-zone pocket as Kevlar 6
-    "SC_SUBURBS-2_GrenadePickup_08",  # Ghetto, sky pile (Z=0)
-    "SC_SUBURBS-2_GrenadePickup_09",
-    "SC_SUBURBS-2_GrenadePickup_10",
-    "SC_SUBURBS-2_ShotgunAmmoPickup_09",  # Ghetto, sky (Z=0)
     "SC_SUBURBS-2_GSelectAmmoPickup_04",  # Ghetto, derailed train bridge (cheat-only)
-    "SC_SUBURBS-2_CatnipPickup_03",
-    "SC_SUBURBS-2_CrackPickup_02",
-    "SC_SUBURBS-2_LauncherAmmoPickup_02",
-    "SC_SUBURBS-2_GaryHeadPickup_01",
-    "SC_GREENBELT1_DonutPickup_01",
-    "SC_GREENBELT1_MedKitPickup_12",
-    "SC_GREENBELT1_NewspaperPickup_01",
-    "SC_GREENBELT1_MoneyPickup_07",
-    "SC_GREENBELT1_PistolPickup_01",
-    "SC_GREENBELT1_RadarPickup_02",
-    "SC_GREENBELT2_AxePickup_01",
-    "SC_GREENBELT2_SledgePickup_02",
-    "SC_GREENBELT2_MedKitPickup_06",
-    "SC_HIGHLANDS_CrackPickup_01",
-    "SC_HIGHLANDS_GaryHeadPickup_01",
-    "SC_HIGHLANDS_PistolPickup_01",
-    "SC_HIGHLANDS_ShotGunPickup_01",
     "SC_HIGHLANDS_GasCanPickup_03",  # Trainyard, unreachable in normal play
     "SC_HIGHLANDS_SledgePickup_02",  # Trainyard, unreachable in normal play
-    "SC_SLAUGHTERHOUSE_CatnipPickup_01",
-    "SC_SLAUGHTERHOUSE_FastFoodPickup_01",
-    "SC_SLAUGHTERHOUSE_FastFoodPickup_02",
-    "SC_SUBURBS-4_GaryHeadPickup_01",
-    "SC_TORABORA_GaryHeadPickup_01",
-    "SC_TORABORA_MedKitPickup_01",
-    "SC_TORABORA_ShovelPickup_01",
-    "ToraWMD",  # named plague crate at Z=0
-    "SC_UNDERHUB_MedKitPickup_05",
-    "SC_UNDERHUB_MedKitPickup_06",
     # Crackola cans are xPatch leftovers; they do not spawn as world piles.
     "SC_ESTATES_CrackColaPickup_01",
     "SC_ESTATES_CrackColaPickup_02",
@@ -1022,12 +1024,12 @@ BLOCKED_SCROUNGE_UNIQUES = frozenset({
     "SC_TORABORA_PlagueAmmoPickup_01",
 })
 
-# Unreachable catalog piles. Keep in sync with scan_pickups.BLOCKED_SPOTS.
+# Unreachable piles, also used by the offline map audit.
 BLOCKED_SCROUNGE_SPOTS = (
     ("RWSBLOCK", "GSelectAmmoPickup", -4261.4, -4188.6, -150.1, 120.0),
     ("RWSBLOCK", "PistolPickup", -8315.0, -2401.7, -768.2, 120.0),
-    # Office Complex unbreakable box around MP5 Ammo 3. Radius 80 covers MP5 1–5,
-    # Glock Ammo 1–5, and BoxLauncher; next catalog pile is ~756 UU away.
+    # Office Complex unbreakable box around MP5 Ammo 3. Radius 80 covers MP5 1â€“5,
+    # Glock Ammo 1â€“5, and BoxLauncher; next catalog pile is ~756 UU away.
     ("RWSBLOCK", "MP5AmmoPickup", -7576.1, 1960.2, -386.5, 80.0),
     ("RWSBLOCK", "GSelectAmmoPickup", -7576.1, 1960.2, -386.5, 80.0),
     ("RWSBLOCK", "BoxLauncherPickup", -7576.1, 1960.2, -386.5, 80.0),
@@ -1040,45 +1042,15 @@ BLOCKED_SCROUNGE_SPOTS = (
     ("SUBURBS-3", "GrenadePickup", 10622.0, -12459.0, -6159.0, 40.0),
     # Home Pistol 8/9: same load-zone pocket as Kevlar 6. Radius 40 covers both.
     ("SUBURBS-3", "PistolPickup", 10765.0, -12290.0, -6166.0, 40.0),
-    ("SUBURBS-2", "GrenadePickup", -5228.1, -5115.0, 0.0, 50.0),
-    ("SUBURBS-2", "ShotgunAmmoPickup", 2400.6, 2401.3, 0.0, 50.0),
     # Ghetto Glock Ammo 4: derailed train bridge, cheat-only. Radius 20 so
     # MP5 Ammo 3 (~28 UU away) stays.
     ("SUBURBS-2", "GSelectAmmoPickup", -3536.9, -2018.9, -4662.2, 20.0),
-    ("SUBURBS-2", "CatnipPickup", -5263.0, -5122.0, 0.0, 40.0),
-    ("SUBURBS-2", "CrackPickup", -5238.3, -5109.0, 0.0, 40.0),
-    ("SUBURBS-2", "LauncherAmmoPickup", -5210.0, -5108.0, 0.0, 40.0),
-    ("SUBURBS-2", "GaryHeadPickup", -11570.0, -5094.0, 0.0, 40.0),
-    ("GREENBELT1", "DonutPickup", -238.0, -1226.0, 0.0, 40.0),
-    ("GREENBELT1", "MedKitPickup", -210.0, -1225.0, 0.0, 40.0),
-    ("GREENBELT1", "NewspaperPickup", -248.0, -1225.0, 0.0, 40.0),
-    ("GREENBELT1", "MoneyPickup", -2514.0, -1069.7, 0.0, 40.0),
-    ("GREENBELT1", "PistolPickup", -3071.0, -1171.0, 0.0, 40.0),
-    ("GREENBELT1", "RadarPickup", -3215.0, -1202.0, 0.0, 40.0),
-    ("GREENBELT2", "AxePickup", 3144.0, -1185.8, 0.0, 40.0),
-    ("GREENBELT2", "SledgePickup", 3143.9, -1186.8, 0.0, 40.0),
-    ("GREENBELT2", "MedKitPickup", 1056.0, -1311.0, 0.0, 40.0),
-    ("HIGHLANDS", "CrackPickup", -11403.3, -989.1, 0.0, 40.0),
-    ("HIGHLANDS", "GaryHeadPickup", -6972.0, -654.0, 0.0, 40.0),
-    ("HIGHLANDS", "PistolPickup", -5541.4, -1011.7, 0.0, 40.0),
-    ("HIGHLANDS", "ShotGunPickup", -5526.3, -969.7, 0.0, 40.0),
     # Trainyard Gas Can 3 and 4: unreachable, 45 UU apart.
     ("HIGHLANDS", "GasCanPickup", 1646.0, -10207.0, -1004.0, 20.0),
     ("HIGHLANDS", "GasCanPickup", 1683.0, -10182.0, -1004.0, 20.0),
     ("HIGHLANDS", "SledgePickup", 1687.0, -9783.7, -972.0, 40.0),
-    ("SLAUGHTERHOUSE", "CatnipPickup", -3342.0, -5186.0, 0.0, 40.0),
-    ("SLAUGHTERHOUSE", "FastFoodPickup", -1494.0, -5074.8, 0.0, 50.0),
-    ("SUBURBS-4", "GaryHeadPickup", -4960.0, -5191.0, 0.0, 40.0),
-    ("TORABORA", "GaryHeadPickup", 3227.0, 340.0, 0.0, 40.0),
-    ("TORABORA", "MedKitPickup", -19328.0, -1910.0, 0.0, 40.0),
-    ("TORABORA", "ShovelPickup", -1142.0, -568.0, -5.0, 40.0),
-    ("TORABORA", "PlaguePickup", -3867.0, -564.2, 0.0, 40.0),
-    ("UNDERHUB", "MedKitPickup", -2218.0, -398.0, 0.0, 50.0),
-    ("ESTATES", "CrackColaPickup", -5754.0, -514.0, 0.0, 40.0),
-    ("POLICE", "CrackColaPickup", -4616.3, -10559.0, -5209.0, 40.0),
     # Police Station Catnip 1: inside a cardboard box. Tight so Catnip 2 stays.
     ("POLICE", "CatnipPickup", -5415.0, -13112.0, -5018.0, 40.0),
-    ("BREWERY", "CrackColaPickup", -1819.3, -204.0, 0.0, 40.0),
     # Editor pass: outside the map, past a load zone, or clipped out of reach.
     # Tight radii are the piles that sit near a check that stays.
     ("SUBURBS-2", "RadarTargetPickup", -248.0, -7408.0, -5438.0, 40.0),
@@ -1171,7 +1143,7 @@ def _weighted_choice(rng, items, weights):
 
 
 def choose_day_order(rng, start_day: int = 0) -> list:
-    """Permutation of Mon–Fri with the YAML starting weekday first."""
+    """Permutation of Monâ€“Fri with the YAML starting weekday first."""
     if start_day < 0 or start_day > 4:
         start_day = 0
     rest = [d for d in range(5) if d != start_day]
@@ -1194,7 +1166,7 @@ def errand_item_flow_ok(item_day: int, loc_day: int, day_order) -> bool:
     Remaining starting-day errands go later in that order so the starting
     weekday's checks hold the next day's errands, not leftover chores from
     the same calendar day. Later days keep lookbehind plus same-day, so a
-    Monday start can progress Monday → Thursday → Tuesday → Friday →
+    Monday start can progress Monday â†’ Thursday â†’ Tuesday â†’ Friday â†’
     Wednesday instead of always Monday then Tuesday.
     """
     order = normalize_day_order(day_order)
@@ -1283,7 +1255,14 @@ def choose_map_days(rng, start_day: int = 0, day_order=None) -> dict:
 # only reasonable on Friday, so those two stay out of earlier hunt days.
 # Napalm Factory Exterior, inside the factory gate: Friday the factory is
 # gone and the gate is locked. Thursday, before Get Napalm, it is open.
+# Church: the cemetery, ravine and toxic dump lie west of the locked gate.
+# The axe in the tree just outside the gate (X = -5367) is on the open side.
+# Only the Tuesday confession scene breaks the shipping container doors.
 HUNT_CLOSED_DAYS = {
+    **{e["unique"]: frozenset({0, 1})
+       for e in (*SCROUNGE_CATALOG, *EXTRA_SCROUNGE_CATALOG)
+       if e["map"] == "CHURCH" and e["x"] < -5500},
+    **{u: frozenset({0, 2, 3, 4}) for u in CHURCH_CONTAINER_MEDKITS},
     "SC_WESTMALL_AxePickup_01": frozenset({1, 2, 4}),
     "SC_WESTMALL_CrackPickup_01": frozenset({1, 2, 4}),
     "SC_WESTMALL_GSelectPickup_01": frozenset({1, 2, 4}),
@@ -1307,6 +1286,7 @@ HUNT_CLOSED_DAYS = {
     "SC_WESTMALL_GrenadeLauncherPickup_01": frozenset({0, 1, 2, 3}),
     "SC_WESTMALL_ShearsPickup_01": frozenset({0, 1, 2, 3}),
     "SC_GREENBELT2_BaseballBatPickup_01": frozenset({4}),
+    "SC_GREENBELT2_DustersPickup_01": frozenset({4}),  # reception couch behind Friday blockers
     "SC_GREENBELT2_DynamitePickup_04": frozenset({4}),
     "SC_GREENBELT2_DynamitePickup_05": frozenset({4}),
     "SC_GREENBELT2_DynamitePickup_06": frozenset({4}),

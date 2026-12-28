@@ -5,8 +5,10 @@
 class APMapScreen extends MapScreen;
 
 #exec Texture Import File=Textures\APMapCheck.tga Name=APMapCheck Mips=Off ALPHA=1 DXT=5
+#exec Texture Import File=Textures\APMapInk.tga Name=APMapInk Mips=Off ALPHA=1 DXT=5
 #exec OBJ LOAD FILE=P2Fonts.utx
 
+var int WeekLeft, LastCheckRevision;
 var Font MapLabelFont;
 var string LabKey[32];
 var string LabStr[32];
@@ -41,9 +43,19 @@ function MapInit()
 
 function int FindUnrevealedErrand(int ErrandIndex)
 {
+	local APGameInfo G;
+
 	if (Day == None || gs == None)
 		return -1;
-	return Super.FindUnrevealedErrand(ErrandIndex);
+	// Vanilla tracks reveals per weekday, but Petition is completed once
+	// for the week. Leave the checked row visible without another readout.
+	G = APGameInfo(GetGameSingle());
+	ErrandIndex = Super.FindUnrevealedErrand(ErrandIndex);
+	while (ErrandIndex >= 0 && Day.Errands[ErrandIndex] != None
+		&& Day.Errands[ErrandIndex].UniqueName ~= "GetSignatures"
+		&& (Day.IsErrandComplete(ErrandIndex) || (G != None && G.HasRecordedCheck("GetSignatures"))))
+		ErrandIndex = Super.FindUnrevealedErrand(ErrandIndex);
+	return ErrandIndex;
 }
 
 function float PlayDudeComment(Sound DudeComment, optional float PadTime, optional float OtherDuration)
@@ -110,32 +122,115 @@ state RevealErrands
 function SetupSprites()
 {
 	local int i;
-	local APGameInfo G;
-	local string U;
 
-	Super.SetupSprites();
 	if (Day == None)
 		return;
-	G = APGameInfo(GetGameSingle());
+	// MapScreen indexes both arrays by errand, even for hidden rows.
+	if (ErrandPositions.Length < Day.NumErrands())
+		ErrandPositions.Length = Day.NumErrands();
+	for (i = CrossoutTex.Length; i < Day.NumErrands(); i++)
+		CrossoutTex[i] = default.CrossoutTex[i % default.CrossoutTex.Length];
+	Super.SetupSprites();
+	RefreshErrandNote(APGameInfo(GetGameSingle()));
+}
+
+function RefreshErrandNote(APGameInfo G)
+{
+	local int i;
+	local string U;
+	local bool bCrossing;
+
+	if (G == None || Day == None)
+		return;
+	WeekLeft = Max(0, G.CountCampaignErrandsTotal() - G.CountCampaignErrandsDone());
+	LastCheckRevision = G.CheckRevision;
 	for (i = 0; i < Day.NumErrands(); i++)
 	{
 		U = "";
 		if (Day.Errands[i] != None)
 			U = Day.Errands[i].UniqueName;
-		if (Mode == Mode_CrossOutErrand && i == CrossOutErrand)
+		// Restored checks (including Petition on another day) may have
+		// no reveal entry on this map. Never show a strike through thin air.
+		bCrossing = Mode == Mode_CrossOutErrand && i == CrossOutErrand;
+		if (!bCrossing && !Day.IsErrandComplete(i) && !G.HasRecordedCheck(U))
 			continue;
-		if (Day.IsErrandComplete(i) || (G != None && U != "" && G.HasRecordedCheck(U)))
-		{
-			if (Sprites[ErrandNameBase + i].tex != None)
-				Sprites[CrossoutBase + i].status = SS_On;
-			if (Sprites[ErrandLocCrossBase + i].tex != None)
-				Sprites[ErrandLocCrossBase + i].status = SS_On;
-		}
+		if (Sprites[ErrandNameBase + i].tex != None)
+			Sprites[ErrandNameBase + i].status = SS_On;
+		if (bCrossing)
+			continue;
+		if (Sprites[ErrandNameBase + i].tex != None)
+			Sprites[CrossoutBase + i].status = SS_On;
+		if (Sprites[ErrandLocCrossBase + i].tex != None)
+			Sprites[ErrandLocCrossBase + i].status = SS_On;
+	}
+	LayoutErrandNote();
+}
+
+function float NoteRowWeight(int i)
+{
+	local string U;
+
+	// Reserve the final positions before the reveal animation starts.
+	if (Sprites[ErrandNameBase+i].tex == None || (Sprites[ErrandNameBase+i].status == SS_Off
+		&& !(Mode == Mode_RevealErrands && Day.IsErrandActive(i))))
+		return 0;
+
+	// All the name textures are 256x128, but three contain two lines.
+	U = Day.Errands[i].UniqueName;
+	if (U ~= "VisitPriest" || U ~= "GetGary")
+		return 1.6;
+	if (U ~= "GivePresent")
+		return 1.4;
+	return 1;
+}
+
+function LayoutErrandNote()
+{
+	local int i;
+	local float Weight, Total, StepY, Top, Y;
+	local string U;
+
+	for (i = 0; i < Day.NumErrands(); i++)
+		Total += NoteRowWeight(i);
+	if (Total == 0)
+		return;
+
+	// The paper is painted onto the 1024-square map. Follow its slanted
+	// centerline, leaving room for the heading and the bottom margin.
+	StepY = FMin(65.0, 232.0 / Total);
+	Top = 625;
+	for (i = 0; i < Day.NumErrands(); i++)
+	{
+		Weight = NoteRowWeight(i);
+		if (Weight == 0)
+			continue;
+		Y = Top + 0.5 * Weight * StepY;
+		// Compensate for uneven transparent padding in the stock artwork.
+		U = Day.Errands[i].UniqueName;
+		if (U ~= "ReturnBook")
+			Y += 8;
+		else if (U ~= "GetTree" || U ~= "PickupLaundry" || U ~= "PickupPackage")
+			Y -= 4;
+		Sprites[ErrandNameBase+i].x = 95.0 + (Y - 650.0) * 0.24;
+		Sprites[ErrandNameBase+i].y = Y;
+		Sprites[CrossoutBase+i].x = Sprites[ErrandNameBase+i].x;
+		Sprites[CrossoutBase+i].y = Y;
+		Top += Weight * StepY;
 	}
 }
 
 function RenderScreen(canvas Canvas)
 {
+	local APGameInfo G;
+
+	// A check can arrive after setup during a cross-out or a reconnect.
+	// Refresh before drawing the sprites, without scanning saves every frame.
+	if (bEnableRender)
+	{
+		G = APGameInfo(GetGameSingle());
+		if (G != None && LastCheckRevision != G.CheckRevision)
+			RefreshErrandNote(G);
+	}
 	Super.RenderScreen(Canvas);
 	DrawAreaTokenCounts(Canvas);
 }
@@ -169,6 +264,7 @@ function string AreaKeyFromTag(name Tag)
 	if (InStr(T, "ESTATES") != -1) return "ESTATES";
 	if (InStr(T, "JUNKYARD") != -1) return "JUNKYARD";
 	if (InStr(T, "FOREST") != -1) return "FOREST";
+	if (InStr(T, "PARADE") != -1) return "PARADE";
 	return "";
 }
 
@@ -237,14 +333,48 @@ function vector AreaLabelNudge(string K)
 	return vect(0,0,0);
 }
 
+function DrawWeekLeft(canvas Canvas, float X, float Y, float W, float H)
+{
+	local float SX, SY;
+	local color OldColor;
+	local byte OldStyle;
+
+	// On manual map opens the player's trail leaves the canvas opaque.
+	OldStyle = Canvas.Style;
+	Canvas.Style = 5; // STY_Alpha
+	OldColor = Canvas.DrawColor;
+	if (bFancyMapFade)
+		Canvas.SetDrawColor(255,255,255,FadeAlpha);
+	else
+		Canvas.SetDrawColor(255,255,255,255);
+
+	// The lettering is pre-rotated to match the note on a 4:3 map.
+	// Scale both axes with the paper, including stretch and fly-in.
+	SX = W / 2400.0;
+	SY = H / 1800.0;
+	X += 211 * SX;
+	Y += 1075 * SY;
+	Canvas.SetPos(X, Y);
+	Canvas.DrawTile(Texture'APMapInk', 512*SX, 192*SY, 0,64,512,192);
+	if (WeekLeft >= 10)
+	{
+		Canvas.SetPos(X + 36*SX, Y + 128*SY);
+		Canvas.DrawTile(Texture'APMapInk', 48*SX, 64*SY, (WeekLeft/10)*48,0,48,64);
+	}
+	Canvas.SetPos(X + 71*SX, Y + 116*SY);
+	Canvas.DrawTile(Texture'APMapInk', 48*SX, 64*SY, (WeekLeft%10)*48,0,48,64);
+	Canvas.DrawColor = OldColor;
+	Canvas.Style = OldStyle;
+}
+
 function DrawAreaTokenCounts(canvas Canvas)
 {
 	local APGameInfo G;
 	local int a;
-	local string Keys[26];
+	local string Keys[27];
 	local string K;
 	local vector P;
-	local float MapScale, MapX, MapY, NearestFourByThree, OffsetX, sx, sy, MapW, MapH;
+	local float MapScale, MapX, MapY, sx, sy, MapW, MapH;
 	local color Gold;
 
 	if (!bEnableRender || BackgroundTex == None || MyFont == None)
@@ -279,6 +409,7 @@ function DrawAreaTokenCounts(canvas Canvas)
 	Keys[23] = "FOREST";
 	Keys[24] = "UNDERHUB";
 	Keys[25] = "TORABORA";
+	Keys[26] = "PARADE";
 
 	if (!bFancyMapFade)
 	{
@@ -292,16 +423,18 @@ function DrawAreaTokenCounts(canvas Canvas)
 		MapX = (Canvas.SizeX - (Canvas.SizeX * MapScale)) / 2;
 		MapY = (Canvas.SizeY - (Canvas.SizeY * MapScale)) / 1.5;
 	}
-	NearestFourByThree = FOUR_BY_THREE_ASPECT_RATIO * (Canvas.SizeY * MapScale);
-	OffsetX = (Canvas.ClipX - NearestFourByThree) / 2;
-	if (!bEnableWidescreenStretch && Canvas.SizeX > NearestFourByThree)
-		MapX = OffsetX;
-	MapH = Canvas.SizeY * MapScale;
+	// Use the same clip-based transform as MapScreen's errand sprites.
+	// The note, area labels and legend must follow the paper during fly-in.
+	MapH = BackgroundTex.VSize * ScaleY * MapScale;
 	if (!bEnableWidescreenStretch)
-		MapW = NearestFourByThree;
+	{
+		MapW = FOUR_BY_THREE_ASPECT_RATIO * MapH;
+		MapX = (Canvas.ClipX - FOUR_BY_THREE_ASPECT_RATIO * Canvas.SizeY * MapScale) * 0.5;
+	}
 	else
-		MapW = Canvas.SizeX * MapScale;
+		MapW = BackgroundTex.USize * ScaleX * MapScale;
 
+	DrawWeekLeft(Canvas, MapX, MapY, MapW, MapH);
 	Gold.R = 255;
 	Gold.G = 210;
 	Gold.B = 40;
@@ -309,34 +442,28 @@ function DrawAreaTokenCounts(canvas Canvas)
 
 	BeginMapLabels(Canvas, MapScale);
 	LabCount = 0;
-	for (a = 0; a < 26; a++)
+	for (a = 0; a < ArrayCount(Keys); a++)
 	{
 		K = Keys[a];
 		P = AreaMapPos(K);
 		if (P.X == 0 && P.Y == 0)
 			continue;
 		P = P + AreaLabelNudge(K);
-		if (!bEnableWidescreenStretch)
-		{
-			sx = FOUR_BY_THREE_ASPECT_RATIO * (P.X * ScaleY * MapScale) + MapX;
-			sy = (P.Y * ScaleY * MapScale) + MapY;
-		}
-		else
-		{
-			sx = (P.X * ScaleX * MapScale) + MapX;
-			sy = (P.Y * ScaleY * MapScale) + MapY;
-		}
+		sx = MapX + P.X * MapW / BackgroundTex.USize;
+		sy = MapY + P.Y * MapH / BackgroundTex.VSize;
 		AddMapLabel(Canvas, G, K, sx, sy);
 	}
 	LayoutMapLabels(Canvas, MapX, MapY, MapW, MapH);
 	for (a = 0; a < LabCount; a++)
 	{
 		if (LabFixed[a] != 0)
+		{
+			DrawCheckLegend(Canvas, LabX[a] + LabW[a], LabY[a]);
 			continue;
+		}
 		DrawTokenLabel(Canvas, LabX[a], LabY[a], LabStr[a], LabN[a], Gold,
 			LabVis[a] != 0, LabOpen[a] != 0, LabKey[a]);
 	}
-	DrawCheckLegend(Canvas);
 	EndMapLabels(Canvas);
 }
 
@@ -430,13 +557,11 @@ function LayoutMapLabels(canvas Canvas, float MapX, float MapY, float MapW, floa
 	local float Gap, XL, YL, Icon, Pad, Row, LegW, LegH, x0, y0, x1, y1;
 	local int Sid;
 
-	if (LabCount <= 0)
-		return;
-	Gap = FMax(3.0, LabH[0] * 0.22);
+	Canvas.TextSize("AP Tokens", XL, YL);
+	Gap = FMax(3.0, YL * 0.22);
 	PlaceHomeSideColumn(Gap);
 	for (Sid = 1; Sid <= 6; Sid++)
 		PackLabelStack(Sid, Gap);
-	Canvas.TextSize("AP Tokens", XL, YL);
 	Icon = YL;
 	Pad = FMax(2.0, YL * 0.2);
 	Row = YL + FMax(1.0, YL * 0.1);
@@ -448,8 +573,9 @@ function LayoutMapLabels(canvas Canvas, float MapX, float MapY, float MapW, floa
 		LabStr[LabCount] = "";
 		LabW[LabCount] = LegW;
 		LabH[LabCount] = LegH;
-		LabX[LabCount] = Canvas.ClipX * 0.98 - LegW;
-		LabY[LabCount] = Canvas.ClipY * 0.78;
+		// Reserve the exact rectangle drawn inside the paper's grid.
+		LabX[LabCount] = MapX + MapW * 0.935 - LegW;
+		LabY[LabCount] = MapY + MapH * 0.91 - LegH;
 		LabFixed[LabCount] = 1;
 		LabOpen[LabCount] = 0;
 		LabVis[LabCount] = 0;
@@ -776,17 +902,17 @@ function DrawLegendRow(canvas Canvas, float RightX, float sy, float Icon, float 
 
 	Canvas.TextSize(Label, XL, YL);
 	x = RightX - XL;
-	DrawCheckAt(Canvas, x - Icon - Pad, sy, Icon, R, G, B);
 	Col.R = 230;
 	Col.G = 230;
 	Col.B = 230;
 	Col.A = 255;
 	DrawMapLabelText(Canvas, x, sy, Label, Col);
+	DrawCheckAt(Canvas, x - Icon - Pad, sy, Icon, R, G, B);
 }
 
-function DrawCheckLegend(canvas Canvas)
+function DrawCheckLegend(canvas Canvas, float RightX, float sy)
 {
-	local float RightX, sy, Icon, Pad, XL, YL, Row;
+	local float Icon, Pad, XL, YL, Row;
 
 	if (Canvas.Font == None)
 		return;
@@ -794,8 +920,6 @@ function DrawCheckLegend(canvas Canvas)
 	Icon = YL;
 	Pad = FMax(2.0, YL * 0.2);
 	Row = YL + FMax(1.0, YL * 0.1);
-	RightX = Canvas.ClipX * 0.98;
-	sy = Canvas.ClipY * 0.78;
 	DrawLegendRow(Canvas, RightX, sy, Icon, Pad, "Visited", 90, 210, 255);
 	sy = sy + Row;
 	DrawLegendRow(Canvas, RightX, sy, Icon, Pad, "AP Tokens", 255, 210, 40);

@@ -1,9 +1,11 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Inventory item that opens the Time Warp day-select screen.
-// After a destination is chosen, throw it; when the dropped tree lights,
+// After a destination is chosen, throw it; when the clock lights,
 // pick it up to warp.
 ///////////////////////////////////////////////////////////////////////////////
 class APTimeWarpInv extends P2PowerupInv;
+
+#exec Texture Import File=Textures\APWarpRadioIcon.tga Name=APWarpRadioIcon Mips=Off ALPHA=1 DXT=5
 
 var int PendingDay;
 var string PendingURL;
@@ -109,7 +111,7 @@ Begin:
 defaultproperties
 {
 	PickupClass=class'Archipelago.APTimeWarpPickup'
-	Icon=Texture'Archipelago.APLogo'
+	Icon=Texture'Archipelago.APWarpRadioIcon'
 	InventoryGroup=103
 	GroupOffset=90
 	PowerupName="Time Warp"

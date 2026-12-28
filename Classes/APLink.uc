@@ -17,6 +17,8 @@ var bool bQuietReconnect;
 var array<string> Outbox;
 var bool bFlushing;
 var bool bDumpSent;
+var bool bAskForPreviews;
+var transient bool bClipboardReady;
 var float ConnectAttemptAt;
 var float NextConnectAt;
 var bool bIgnoreClosed;
@@ -25,7 +27,7 @@ var int FailStreak;
 
 const ReconnectDelay = 2.0;
 const ConnectTimeout = 3.0;
-const MaxOutbox = 800;
+const MaxOutbox = 4096;
 const MaxFailStreak = 8;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -155,6 +157,7 @@ event ResolveFailed()
 
 event Opened()
 {
+	bClipboardReady = false;
 	bConnecting = false;
 	bIgnoreClosed = false;
 	ConnectAttemptAt = 0;
@@ -173,6 +176,7 @@ event Opened()
 
 event Closed()
 {
+	bClipboardReady = false;
 	if (bIgnoreClosed)
 	{
 		bIgnoreClosed = false;
@@ -206,7 +210,6 @@ event Timer()
 		{
 			bDumpSent = true;
 			APGame.ReplayRecordedChecks(self);
-			APGame.SendSavedErrands();
 		}
 		FlushOutbox();
 		if (APGame != None)
@@ -408,12 +411,19 @@ function HandleLine(string Line)
 		&& Cmd != "UNLOCK" && Cmd != "FILLER" && Cmd != "WELCOME"
 		&& Cmd != "SEED" && Cmd != "CHECKEDEND" && Cmd != "SCROUNGECLEAR"
 		&& Cmd != "TRACKER" && Cmd != "GREY" && Cmd != "GREYCLEAR"
-		&& Cmd != "GREYEND" && Cmd != "SLOT")
+		&& Cmd != "GREYEND" && Cmd != "SLOT" && Cmd != "PREVIEW" && Cmd != "PETITION")
 		log("Archipelago: recv "$Cmd$" "$Arg, 'Archipelago');
 
 	if (Cmd == "WELCOME")
 	{
 		log("Archipelago: Postal 2 Client ready", 'Archipelago');
+	}
+	else if (Cmd == "CLIPBOARD")
+		bClipboardReady = (Arg == "1");
+	else if (Cmd == "PETITION")
+	{
+		if (APGame != None)
+			APGame.PetitionText = Left(Arg, 160);
 	}
 	else if (Cmd == "SLOT")
 	{
@@ -508,8 +518,15 @@ function HandleLine(string Line)
 		if (i != -1 && APGame != None)
 			APGame.SetMapTokenDay(Left(Arg, i), int(Mid(Arg, i + 1)));
 	}
+	else if (Cmd == "PREVIEW")
+	{
+		i = InStr(Arg, " ");
+		if (i > 0 && APGame != None)
+			APGame.SetTokenPreview(Left(Arg, i), Mid(Arg, i + 1));
+	}
 	else if (Cmd == "SCROUNGECLEAR")
 	{
+		bAskForPreviews = true;
 		if (APGame != None)
 			APGame.ClearScroungeCatalog();
 	}
@@ -558,6 +575,12 @@ function HandleLine(string Line)
 		if (APGame != None)
 			APGame.NotifyCheckSent(Arg);
 	}
+	else if (Cmd == "ERRANDDONE")
+	{
+		// The client only restores errand checks previously reported by this slot's game.
+		if (APGame != None && APGame.IsCampaignErrand(Arg))
+			APGame.MarkRemoteCheck(Arg);
+	}
 	else if (Cmd == "CHECKED")
 	{
 		if (APGame != None)
@@ -572,15 +595,22 @@ function HandleLine(string Line)
 			APGame.bCheckedSyncReady = true;
 			APGame.InvalidateMapTokCounts();
 			APGame.NextGlowUpdate = 0;
+			if (bAskForPreviews)
+			{
+				bAskForPreviews = false;
+				QueueLine("PREVIEWMAP "$APGame.MapKey());
+			}
 		}
 	}
 	else if (Cmd == "SEEDRESET")
 	{
+		bClipboardReady = false;
 		if (APGame != None)
 			APGame.ApplyAPSeed(Arg, true);
 	}
 	else if (Cmd == "SEED")
 	{
+		bClipboardReady = false;
 		if (APGame != None)
 			APGame.ApplyAPSeed(Arg, false);
 	}

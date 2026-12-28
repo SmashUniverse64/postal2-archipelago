@@ -8,9 +8,10 @@ var float Age;
 var float NextBurst;
 var int BurstN;
 var bool bCluster;
+var int BurstCount;
+var bool bSoundSource;
 
 const FLY_TIME = 2.2;
-const BURST_COUNT = 5;
 const BURST_GAP = 0.09;
 const FLY_SPEED = 2400.0;
 
@@ -25,6 +26,12 @@ function PostBeginPlay()
 	R.Yaw = 0;
 	R.Roll = 0;
 	SetRotation(R);
+}
+
+// Only the rocket closest to the player supplies sound for the whole volley.
+function StartSound()
+{
+	bSoundSource = true;
 	Spawn(class'APHintFlareSfx',,, Location);
 }
 
@@ -39,7 +46,7 @@ function Tick(float DeltaTime)
 		if (NextBurst <= 0)
 		{
 			Off = vect(0,0,0);
-			if (BurstN < BURST_COUNT)
+			if (BurstN < BurstCount)
 			{
 				Off.X = (FRand() * 2 - 1) * 110;
 				Off.Y = (FRand() * 2 - 1) * 110;
@@ -48,7 +55,7 @@ function Tick(float DeltaTime)
 			Spawn(class'APHintFlareBurst',,, Location + Off);
 			BurstN++;
 			NextBurst = BURST_GAP;
-			if (BurstN >= BURST_COUNT)
+			if (BurstN >= BurstCount)
 				Destroy();
 		}
 		return;
@@ -64,12 +71,14 @@ function Tick(float DeltaTime)
 		bCluster = true;
 		BurstN = 0;
 		NextBurst = 0;
-		Spawn(class'APHintFlareBoom',,, Location);
+		if (bSoundSource)
+			Spawn(class'APHintFlareBoom',,, Location);
 	}
 }
 
 defaultproperties
 {
+	BurstCount=5
 	bStatic=false
 	bNoDelete=false
 	bHidden=false

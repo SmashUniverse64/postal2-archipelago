@@ -488,7 +488,7 @@ PLACE_SEEDS = [
     ("BREWERY", -2303, -802, -467, "Vat Floor"),
     ("BREWERY", 679, 449, -448, "Vat Floor"),
     ("BREWERY", -3277, 607, -283, "West Cache"),
-    ("BREWERY", 1160, 2505, -650, "North Vats"),
+    ("BREWERY", 1160, 2505, -650, "Hallway with Pipes"),
     ("BREWERY", 1510, -1002, -219, "Vat Floor"),
     # --- Napalm Factory interior ---
     ("NAPALM", -10384, -993, -1632, "West Barrels"),
@@ -626,7 +626,7 @@ PLACE_SEEDS = [
     ("SUBURBS-4", -3244, -4177, -5453, "Northeast Houses"),
     ("SUBURBS-4", -9282, -6652, -6930, "West Houses"),
     ("SUBURBS-4", -3352, -7231, -5433, "East-Central Houses"),
-    ("SUBURBS-4", -446, -4041, -5481, "East Houses"),
+    ("SUBURBS-4", -446, -4041, -5481, "Meat World Counter"),
     ("SUBURBS-4", -5867, -12095, -6796, "South Houses"),
     ("SUBURBS-4", -4819, -7009, -6590, "Central Street"),
     ("SUBURBS-4", -5324, -11156, -6870, "South Houses"),

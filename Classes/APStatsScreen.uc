@@ -1,5 +1,5 @@
 ///////////////////////////////////////////////////////////////////////////////
-// Stats Clipboard page for the Archipelago mutator.
+// Archipelago status and per-slot preferences.
 ///////////////////////////////////////////////////////////////////////////////
 class APStatsScreen extends StatsScreen;
 
@@ -9,6 +9,66 @@ function Show(String URLin)
 	gamest = GetGameSingle().TheGameState;
 	AfterFadeInScreen = 'HoldScreen';
 	Super.Start();
+}
+
+function DrawToggle(Canvas C, float Width, float OffsetX, float RightX, out float Y,
+	string Label, bool bOn)
+{
+	MyFont.DrawTextEx(C, Width, OffsetX + LEFT_START_X * Width, Y * C.ClipY,
+		Label, 0, false, EJ_Left, YellowC);
+	if (bOn)
+		MyFont.DrawTextEx(C, Width, OffsetX + RightX * Width, Y * C.ClipY,
+			"ON", 0, false, EJ_Left, GreenC);
+	else
+		MyFont.DrawTextEx(C, Width, OffsetX + RightX * Width, Y * C.ClipY,
+			"OFF", 0, false, EJ_Left, PinkC);
+	Y += INC_Y;
+}
+
+function bool OptionsReady(APGameInfo G)
+{
+	return G != None && G.APState() != None && G.Bridge != None
+		&& G.Bridge.bClipboardReady && G.Bridge.IsConnected();
+}
+
+function bool KeyEvent(out EInputKey Key, out EInputAction Action, float Delta)
+{
+	local APGameInfo G;
+	local string Option;
+	local bool bEnable;
+
+	if (!IsRunning() || IsEnding())
+		return false;
+	if (Key == IK_Escape)
+	{
+		if (Action == IST_Press)
+			bPlayerWantsToEnd = true;
+		return true;
+	}
+	if (Key == IK_1 || Key == IK_NumPad1)
+		Option = "DEATHLINK";
+	else if (Key == IK_2 || Key == IK_NumPad2)
+		Option = "GLOW";
+	else if (Key == IK_3 || Key == IK_NumPad3)
+		Option = "BEEP";
+	else
+		return false;
+
+	G = APGameInfo(GetGameSingle());
+	if (Action != IST_Press || !OptionsReady(G))
+		return true;
+	if (Option == "DEATHLINK")
+		bEnable = !G.DeathLinkEnabled();
+	else if (Option == "GLOW")
+		bEnable = !G.TokenGlowEnabled();
+	else
+		bEnable = !G.TokenBeepEnabled();
+
+	// The clipboard pauses the game. Reflect the requested value immediately
+	// while the client's OPTION reply waits for the network tick.
+	G.Bridge.SendLine("SETOPTION "$Option$" "$int(bEnable));
+	G.SetOption(Option, int(bEnable));
+	return true;
 }
 
 function RenderScreen(canvas Canvas)
@@ -33,6 +93,15 @@ function RenderScreen(canvas Canvas)
 	sy = START_Y;
 
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Slot", G.ClipboardTitle());
+	sy += INC_Y * 0.5;
+	if (OptionsReady(G))
+		DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Options", "Press 1, 2 or 3 to toggle");
+	else
+		DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Options", "Connect the updated Postal 2 Client");
+	DrawToggle(Canvas, NearestFourByThree, OffsetX, sxr, sy, "[1] Death Link", G.DeathLinkEnabled());
+	DrawToggle(Canvas, NearestFourByThree, OffsetX, sxr, sy, "[2] Token Glow", G.TokenGlowEnabled());
+	DrawToggle(Canvas, NearestFourByThree, OffsetX, sxr, sy, "[3] Token Heartbeat", G.TokenBeepEnabled());
+	sy += INC_Y * 0.5;
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Today", G.ClipboardDay());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Today's list", G.ClipboardErrandsLeft());
 	DrawKV(Canvas, NearestFourByThree, OffsetX, sxl, sxr, sy, "Any day", G.ClipboardPetition());
@@ -164,6 +233,7 @@ function string ClipChop(out string S, int MaxLen)
 
 defaultproperties
 {
+	bWantInputEvents=true
 	Song="map_muzak.ogg"
 	BackgroundName="P2Misc_full.InkyBlackness"
 	TileName="nathans.Inventory.blackbox64"

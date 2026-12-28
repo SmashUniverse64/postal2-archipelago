@@ -26,7 +26,7 @@ Begin:
 defaultproperties
 {
 	PowerupName="Archipelago Clipboard"
-	PowerupDesc="Status for this multiworld."
+	PowerupDesc="View your multiworld status and change options."
 	Hint1="Press %KEY_InventoryActivate%"
 	Hint2="to view your Archipelago notes."
 	bCanThrow=false

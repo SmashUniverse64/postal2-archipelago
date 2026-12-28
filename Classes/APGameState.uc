@@ -12,10 +12,13 @@ var array<string> RecordedChecks;
 var string RecordedBlob;
 // Static slots so travel writes RecBlobs[0]=, RecBlobs[1]= each under
 // 1024 chars. A dynamic RecBlobs=(...) dump overflowed ExportText.
-var travel string RecBlobs[96];
+var travel string RecBlobs[128];
 var travel string APSeed;
 var travel bool bAPCaughtUp;
+// Older saves carry an index list. New grants use bounded travel properties:
+// thousands of decimal indexes would overflow a single ExportText line.
 var travel array<int> FillerApplied;
+var travel int FillerBits[128];
 var travel array<int> TrapApplied;
 var travel int ShopCrackCount;
 var travel int ShopFoodCount;
@@ -174,9 +177,19 @@ function AddUnlock(string Key)
 	Unlocks[Unlocks.Length] = Key;
 }
 
+function ResetFiller()
+{
+	local int i;
+	FillerApplied.Length = 0;
+	for (i = 0; i < 128; i++)
+		FillerBits[i] = 0;
+}
+
 function bool HasFiller(int Index)
 {
 	local int i;
+	if (Index >= 0 && Index < 4096 && (FillerBits[Index / 32] & (1 << (Index % 32))) != 0)
+		return true;
 	for (i = 0; i < FillerApplied.Length && i < 4000; i++)
 		if (FillerApplied[i] == Index)
 			return true;
@@ -185,11 +198,10 @@ function bool HasFiller(int Index)
 
 function RecordFiller(int Index)
 {
-	if (HasFiller(Index))
-		return;
-	if (FillerApplied.Length >= 4000)
-		return;
-	FillerApplied[FillerApplied.Length] = Index;
+	if (Index >= 0 && Index < 4096)
+		FillerBits[Index / 32] = FillerBits[Index / 32] | (1 << (Index % 32));
+	else if (Index >= 4096 && !HasFiller(Index) && FillerApplied.Length < 4000)
+		FillerApplied[FillerApplied.Length] = Index;
 }
 
 function bool HasTrap(int Index)

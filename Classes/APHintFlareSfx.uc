@@ -7,7 +7,7 @@ class APHintFlareSfx extends Actor;
 function PostBeginPlay()
 {
 	Super.PostBeginPlay();
-	PlaySound(Sound'Archipelago.FlareDetonatorLaunch', SLOT_Misc, 0.45, false, 3200, 1.0, true);
+	PlaySound(Sound'Archipelago.FlareDetonatorLaunch', SLOT_Misc, 0.30, false, 3200, 1.0, true);
 }
 
 defaultproperties
@@ -27,6 +27,7 @@ defaultproperties
 	RemoteRole=ROLE_None
 	DrawType=DT_None
 	Physics=PHYS_None
-	LifeSpan=4.0
+	// Keep the volley active through the delayed boom and its tail.
+	LifeSpan=4.8
 	TransientSoundRadius=3200
 }

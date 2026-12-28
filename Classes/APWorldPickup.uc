@@ -7,6 +7,7 @@ class APWorldPickup extends P2PowerupPickup;
 
 var string APUnique;
 var name SourceName;
+var Pickup SourcePickup;
 
 function PrepForGrabbing()
 {
@@ -18,7 +19,8 @@ state Pickup
 {
 	function bool ValidTouch(actor Other)
 	{
-		if (Pawn(Other) == None)
+		// Spawn can overlap the player before SpawnAPWorldAt assigns the ID.
+		if (APUnique == "" || Pawn(Other) == None)
 			return false;
 		if (!Pawn(Other).bCanPickupInventory || Pawn(Other).Health <= 0)
 			return false;

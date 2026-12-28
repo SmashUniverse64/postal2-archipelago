@@ -5,14 +5,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import unicodedata
 import zlib
 from typing import Optional
 
 from NetUtils import ClientStatus, NetworkItem
-from Utils import async_start
+from Utils import async_start, persistent_load, persistent_store
 
 from .data import (
     DAYS,
+    ERRAND_UNIQUES,
     FILLER_NAMES,
     GAME_NAME,
     item_name_to_grant,
@@ -23,7 +25,7 @@ from .data import (
     with_hunt_day,
     TOKEN_UNIQUE_TO_MAP,
 )
-from .tracker import in_logic_rows, tracker_summary
+from .tracker import in_logic_rows, remaining_locations, tracker_summary
 
 logger = logging.getLogger("Client")
 
@@ -39,14 +41,40 @@ LOCATION_ALIASES = {
 UNIQUE_TO_NAME = location_unique_to_name()
 UNIQUE_UPPER_TO_NAME = {k.upper(): v for k, v in UNIQUE_TO_NAME.items()}
 NAME_TO_UNIQUE = name_to_unique_lookup()
+# An older host can still send the former base or weekday-tagged hints.
+NAME_TO_UNIQUE.update({
+    "Parade" + name[len("Earl's Elephant Farm"):]: unique
+    for name, unique in NAME_TO_UNIQUE.items() if unique.startswith("SC_PARADE_")
+})
 NAME_TO_ID = location_name_to_id()
+ERRAND_IDS = {NAME_TO_ID[UNIQUE_TO_NAME[u]]: u for u in ERRAND_UNIQUES}
+ERRAND_STORAGE = "postal2_completed_errands"
+PETITION_ID = NAME_TO_ID[UNIQUE_TO_NAME["GetSignatures"]]
 ITEM_GRANT = item_name_to_grant()
 CHECKED_LINE_CAP = 720
+MAX_QUEUED_CHECKS = 4096
+
+# Only these presentation and multiplayer options may change mid-seed.
+CLIPBOARD_OPTIONS = {
+    "DEATHLINK": ("death_link", False),
+    "GLOW": ("token_glow", True),
+    "BEEP": ("token_heartbeat", True),
+}
+CLIPBOARD_STORAGE = "postal2_clipboard"
 
 
 def canonical_unique(name: str) -> str:
     key = name.strip()
     return LOCATION_ALIASES.get(key.lower(), key)
+
+
+def petition_label(value: str, limit: int) -> str:
+    """Fit a single printable label on the ASCII game bridge and the paper."""
+    text = unicodedata.normalize("NFKD", value or "")
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    text = text.encode("ascii", "replace").decode("ascii")
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
 
 
 def is_valid_check_unique(unique: str) -> bool:
@@ -128,7 +156,7 @@ def _build_context_class():
                 self.output("Connect to Archipelago first.")
                 return True
             rows = in_logic_rows(ctx)
-            missing = len(ctx.missing_locations or ())
+            missing = len(remaining_locations(ctx))
             filt = (cmd or "").strip().lower()
             day_names = tuple(d.lower() for d in DAYS)
             if filt in day_names:
@@ -177,15 +205,20 @@ def _build_context_class():
             self._check_queue: list[str] = []
             self._ap_ready = False
             self.slot_data: dict = {}
+            self._clipboard_overrides: dict[str, bool] = {}
             self._tracker_in_logic = -1
             self._tcp_state_sent = False
             self._last_catchup = 0.0
             self._vendor_hints: dict[str, tuple[int, int, str]] = {}
             self._extra_grey: set[str] = set()
+            self._preview_map = ""
+            self._preview_cache: dict[int, str] = {}
+            self._petition_reward: Optional[tuple[int, int]] = None
             self._game_tcp_seen = False
             self._last_game_drop = 0.0
             self._logged_catchup = False
             self._pushed_checked: set[int] = set()
+            self._completed_errands: set[int] = set()
 
         def make_gui(self):
             ui_class = super().make_gui()
@@ -218,13 +251,20 @@ def _build_context_class():
         def on_package(self, cmd: str, args: dict) -> None:
             if cmd == "RoomInfo":
                 self._ap_ready = False
+                self._petition_reward = None
                 self._logged_catchup = False
                 seed = str(args.get("seed_name") or "")
                 if self.ap_seed and self.ap_seed != seed:
                     self._seed_changed = True
                 self.ap_seed = seed
             elif cmd == "Connected":
+                self._petition_reward = None
+                self._preview_map = ""
+                self._preview_cache.clear()
                 self.slot_data = args.get("slot_data") or {}
+                self._load_clipboard()
+                self._load_errands()
+                self._pushed_checked.clear()
                 self._ap_ready = True
                 async_start(self._on_connected(), name="postal2-connected")
             elif cmd in ("ConnectionRefused", "InvalidSlot", "InvalidGame"):
@@ -233,6 +273,9 @@ def _build_context_class():
                 async_start(self._on_received_items(args), name="postal2-items")
             elif cmd == "LocationInfo":
                 async_start(self._on_location_info(args), name="postal2-hints")
+            elif cmd == "DataPackage" and self._ap_ready and self._petition_reward is not None:
+                # A remote game's item names may arrive after the scout reply.
+                async_start(self._push_petition(), name="postal2-petition")
             elif cmd == "PrintJSON":
                 async_start(self._on_print_json(args), name="postal2-print")
             elif cmd == "RoomUpdate" and args.get("checked_locations"):
@@ -241,7 +284,7 @@ def _build_context_class():
                 async_start(self._on_remote_checks(), name="postal2-remote-checks")
 
         async def _on_connected(self) -> None:
-            await self.update_death_link(bool((self.slot_data or {}).get("death_link")))
+            await self.update_death_link(self._clipboard_value("DEATHLINK"))
             if self._seed_changed:
                 self._check_queue.clear()
                 self._granted_count = 0
@@ -294,20 +337,12 @@ def _build_context_class():
             if name:
                 await self.send_game("SLOT " + name)
 
-        def _known_location_ids(self) -> set[int]:
-            known: set[int] = set()
-            for bucket in (
-                self.missing_locations,
-                self.checked_locations,
-                self.locations_checked,
-            ):
-                for loc_id in list(bucket or ()):
-                    known.add(int(loc_id))
-            return known
-
         def _location_id_for_check(self, unique: str, base_name: str) -> int:
             """Prefer this seed's hunt-day name. 1.1.1 seeds still use the base id."""
-            known = self._known_location_ids()
+            # The game replays uppercased IDs from its travel data. Recover
+            # the catalog spelling before looking up the assigned weekday.
+            unique = NAME_TO_UNIQUE.get(base_name, unique)
+            buckets = (self.missing_locations, self.checked_locations, self.locations_checked)
             candidates: list[int] = []
             day = None
             mk = TOKEN_UNIQUE_TO_MAP.get(unique, "")
@@ -325,15 +360,87 @@ def _build_context_class():
             if base_id:
                 candidates.append(int(base_id))
             for loc_id in candidates:
-                if loc_id in known:
+                if any(bucket and loc_id in bucket for bucket in buckets):
                     return loc_id
             # Connected packet has not filled the slot's locations yet.
             # Sending the base id would miss a 1.1.2 token. Wait and retry.
-            if not known:
+            if not any(buckets):
                 return 0
             if base_id:
                 return int(base_id)
             return candidates[0] if candidates else 0
+
+        def _slot_key(self) -> str:
+            if not self.ap_seed or not self.slot:
+                return ""
+            return f"{self.ap_seed}:{self.team}:{self.slot}"
+
+        def _load_errands(self) -> None:
+            # A server check can mean another player collected their item.
+            # Only CHECK from the game proves this player did the errand.
+            self._completed_errands = set()
+            key = self._slot_key()
+            if not key:
+                return
+            try:
+                saved = persistent_load().get(ERRAND_STORAGE, {}).get(key, [])
+                self._completed_errands = set(saved).intersection(ERRAND_IDS)
+            except (AttributeError, OSError, TypeError):
+                logger.warning("Could not read Postal 2 errand history. Using game save.")
+
+        def _remember_errand(self, loc_id: int) -> None:
+            self._completed_errands.add(loc_id)
+            key = self._slot_key()
+            if key:
+                try:
+                    persistent_store(ERRAND_STORAGE, key, sorted(self._completed_errands))
+                except OSError:
+                    logger.warning("Could not save Postal 2 errand history. Keep your game save.")
+
+        def pending_collected_errands(self) -> set[int]:
+            """AP has paid these rewards but the campaign still needs the chores."""
+            return (ERRAND_IDS.keys() & (self.checked_locations or set())) - self._completed_errands
+
+        def _load_clipboard(self) -> None:
+            self._clipboard_overrides = {}
+            key = self._slot_key()
+            if not key:
+                return
+            try:
+                saved = persistent_load().get(CLIPBOARD_STORAGE, {}).get(key, {})
+                self._clipboard_overrides = {
+                    name: value for name, value in saved.items()
+                    if name in CLIPBOARD_OPTIONS and isinstance(value, bool)
+                }
+            except (AttributeError, OSError, TypeError):
+                logger.warning("Could not read Postal 2 clipboard options. Using seed defaults.")
+
+        def _clipboard_value(self, name: str) -> bool:
+            field, default = CLIPBOARD_OPTIONS[name]
+            return self._clipboard_overrides.get(name, bool(self.slot_data.get(field, default)))
+
+        async def _set_clipboard_option(self, arg: str) -> None:
+            name, _, value = arg.partition(" ")
+            if name not in CLIPBOARD_OPTIONS or value not in ("0", "1"):
+                return
+            if not self._ap_ready or not self.slot or not self._server_socket_up():
+                await self.send_game(f"OPTION {name} {int(self._clipboard_value(name))}")
+                await self.send_game("CLIPBOARD 0")
+                await self.send_game("MSG Reconnect to Archipelago to change clipboard options.")
+                return
+
+            enabled = value == "1"
+            if name == "DEATHLINK":
+                await self.update_death_link(enabled)
+            self._clipboard_overrides[name] = enabled
+            key = self._slot_key()
+            if key:
+                try:
+                    persistent_store(CLIPBOARD_STORAGE, key, dict(self._clipboard_overrides))
+                except OSError:
+                    logger.warning("Could not save Postal 2 clipboard settings.")
+                    await self.send_game("MSG Clipboard change applies to this session only.")
+            await self.send_game(f"OPTION {name} {value}")
 
         async def _send_options(self) -> None:
             await self._send_slot_label()
@@ -362,8 +469,6 @@ def _build_context_class():
             days = slot.get("map_days") or {}
             for key, day in days.items():
                 await self.send_game("MAPDAY " + str(key) + " " + str(int(day)))
-            await self.send_game("OPTION GLOW " + ("1" if slot.get("token_glow", True) else "0"))
-            await self.send_game("OPTION BEEP " + ("1" if slot.get("token_heartbeat", True) else "0"))
             await self.send_game("OPTION DURABILITY " + ("1" if slot.get("melee_durability", False) else "0"))
             await self.send_game("OPTION PISSREALISM " + ("1" if slot.get("piss_realism", False) else "0"))
             regen = int(slot.get("piss_regen", 120) or 120)
@@ -373,7 +478,9 @@ def _build_context_class():
                 regen = 180
             await self.send_game("OPTION PISSREGEN " + str(regen))
             await self.send_game("OPTION LOOTSANITY " + ("1" if slot.get("lootsanity", False) else "0"))
-            await self.send_game("OPTION DEATHLINK " + ("1" if slot.get("death_link") else "0"))
+            for name in CLIPBOARD_OPTIONS:
+                await self.send_game(f"OPTION {name} {int(self._clipboard_value(name))}")
+            await self.send_game("CLIPBOARD 1")
 
         async def _send_scrounge(self) -> None:
             from .catalog import SCROUNGE_CATALOG
@@ -426,9 +533,8 @@ def _build_context_class():
         def _checked_location_ids(self) -> set[int]:
             """Local checks plus locations the server already checked for this slot.
 
-            Collect and release mark those locations on the server. locations_checked
-            only remembers checks this client sent, so a released item would stay
-            in the world until something else recorded it.
+            Keep remote token and machine checks so the game can despawn them.
+            _emit_checked handles campaign errands separately.
             """
             ids: set[int] = set()
             for loc_id in list(self.locations_checked or ()):
@@ -445,12 +551,17 @@ def _build_context_class():
             return NAME_TO_UNIQUE.get(name) or ""
 
         async def _emit_checked(self, loc_ids: set[int]) -> bool:
-            """Send CHECKED lines. Returns True when at least one unique went out."""
+            """Restore earned errands separately from ordinary AP location checks."""
             if self.game_writer is None or not loc_ids:
                 return False
             line = ""
             sent = False
             for loc_id in sorted(loc_ids):
+                if loc_id in ERRAND_IDS:
+                    if loc_id in self._completed_errands:
+                        await self.send_game("ERRANDDONE " + ERRAND_IDS[loc_id], quiet=True)
+                        sent = True
+                    continue
                 unique = self._unique_for_loc(loc_id)
                 if not unique:
                     continue
@@ -482,9 +593,35 @@ def _build_context_class():
 
         async def _push_world_state(self) -> None:
             """CHECKED first so a truncated SCROUNGE dump cannot drop collected uniques."""
+            if self.slot and self._ap_ready:
+                await self._push_petition()
             await self._send_checked()
             await self._send_scrounge()
             await self.send_game("CHECKEDEND", quiet=True)
+
+        async def _push_petition(self) -> None:
+            # The petition is an any-day errand, independent of the map's tokens,
+            # vendor options and item preview allowlist. Never publish a hint.
+            if self._petition_reward is None:
+                await self.send_game("PETITION")
+                if PETITION_ID in (self.missing_locations or ()) or PETITION_ID in (self.checked_locations or ()):
+                    await self.send_msgs([{"cmd": "LocationScouts", "locations": [PETITION_ID],
+                                           "create_as_hint": 0}])
+                return
+            player, item_id = self._petition_reward
+            info = self.slot_info.get(player) if self.slot_info else None
+            name = info.get("name") if isinstance(info, dict) else getattr(info, "name", None)
+            recipient = petition_label(name or self.player_names.get(player) or f"Player {player}", 48)
+            try:
+                # A foreign game's numeric item ID can also be a valid Postal 2 ID.
+                item = self.item_names.lookup_in_slot(item_id, player)
+            except (LookupError, AttributeError, TypeError, ValueError):
+                item = None
+            item = petition_label(item, 160 - len(recipient) - len("Grant  their "))
+            if recipient and item:
+                await self.send_game(f"PETITION Grant {recipient} their {item}")
+            else:
+                await self.send_game("PETITION")
 
         async def _push_tracker(self) -> None:
             if not self.slot:
@@ -535,6 +672,56 @@ def _build_context_class():
             if ids:
                 await self.send_msgs([{"cmd": "LocationScouts", "locations": ids}])
 
+        def _preview_grant(self, player: int, item_id: int) -> str:
+            # Numeric IDs and names can overlap across games. Never guess a
+            # remote recipient's game from the item, even on a failed lookup.
+            if player <= 0:
+                return ""
+            if player != self.slot:
+                info = (getattr(self, "slot_info", None) or {}).get(player)
+                game = info.get("game") if isinstance(info, dict) else getattr(info, "game", None)
+                if game != GAME_NAME:
+                    return ""
+            try:
+                name = self.item_names.lookup_in_slot(item_id, player)
+            except Exception:
+                # The receiving slot is already verified as Postal 2.
+                try:
+                    name = self.item_names.lookup_in_game(item_id)
+                except Exception:
+                    return ""
+            grant, _, detail = ITEM_GRANT.get(name, "").partition(":")
+            # Keep the errand ID for its model. All warp destinations share one pin.
+            if grant == "ERRAND":
+                return f"ERRAND:{detail}"
+            return grant if "." in grant or grant in ("OWNEDAMMO", "WARP", "TRAP") else ""
+
+        def _on_preview_map(self, unique: str) -> bool:
+            return bool(self._preview_map) and (
+                TOKEN_UNIQUE_TO_MAP.get(unique) == self._preview_map
+                or unique.startswith(f"VBUY_{self._preview_map}_")
+            )
+
+        async def _scout_previews(self, map_key: str) -> None:
+            # Only the loaded map needs models. Scouting must never create
+            # public hints or mark a location checked.
+            if not self._ap_ready or not self.slot:
+                return
+            self._preview_map = map_key.strip().upper()
+            ids = []
+            for loc_id in sorted(self.missing_locations or ()):
+                unique = self._unique_for_loc(loc_id)
+                if not unique or not self._on_preview_map(unique):
+                    continue
+                if loc_id in self._preview_cache:
+                    grant = self._preview_cache[loc_id]
+                    if grant:
+                        await self.send_game(f"PREVIEW {unique} {grant}")
+                elif not unique.startswith("VBUY_"):  # Already scouted by _scout_vendors.
+                    ids.append(int(loc_id))
+            if ids:
+                await self.send_msgs([{"cmd": "LocationScouts", "locations": ids, "create_as_hint": 0}])
+
         async def _on_location_info(self, args: dict) -> None:
             for ni in args.get("locations", []):
                 if isinstance(ni, dict):
@@ -545,12 +732,24 @@ def _build_context_class():
                     loc_id = int(getattr(ni, "location", 0))
                     item_id = int(getattr(ni, "item", 0))
                     player = int(getattr(ni, "player", 0))
+                if loc_id == PETITION_ID:
+                    if self._ap_ready and player > 0:
+                        self._petition_reward = (player, item_id)
+                        await self._push_petition()
+                    continue
                 loc_name = self.location_names.lookup_in_game(loc_id)
+                unique = NAME_TO_UNIQUE.get(loc_name)
+                if unique and (unique.startswith("SC_") or unique.startswith("VBUY_")):
+                    grant = self._preview_grant(player, item_id)
+                    self._preview_cache[loc_id] = grant
+                    if grant and self._on_preview_map(unique):
+                        await self.send_game(f"PREVIEW {unique} {grant}")
+                    if unique.startswith("SC_"):
+                        continue
                 try:
                     item_name = self.item_names.lookup_in_slot(item_id, player)
                 except Exception:
                     item_name = self.item_names.lookup_in_game(item_id)
-                unique = NAME_TO_UNIQUE.get(loc_name)
                 if isinstance(ni, dict):
                     flags = int(ni.get("flags", 0) or 0)
                 else:
@@ -633,12 +832,27 @@ def _build_context_class():
                 return
             loc_id = self._location_id_for_check(unique, ap_name)
             if not loc_id:
-                if unique not in self._check_queue and len(self._check_queue) < 800:
+                if unique not in self._check_queue and len(self._check_queue) < MAX_QUEUED_CHECKS:
                     self._check_queue.append(unique)
+                return
+            # Older seeds have the farm piles but no farm entrance reward.
+            if (unique.upper() == "ENTER_PARADE" and self._ap_ready
+                    and loc_id not in self.missing_locations and loc_id not in self.checked_locations):
+                return
+            # Even when the reward was collected remotely, the later in-game
+            # completion must survive a death or reload. Never pay it twice.
+            if loc_id in ERRAND_IDS and loc_id not in self._completed_errands:
+                self._remember_errand(loc_id)
+                if loc_id in self.checked_locations:
+                    await self._push_tracker()
+                    return
+            # A map transition can replay several thousand completed checks.
+            # Only the server's acknowledgement makes a retry unnecessary.
+            if self.checked_locations and loc_id in self.checked_locations:
                 return
             self.locations_checked.add(loc_id)
             if not self._ap_ready or not self._server_socket_up():
-                if unique not in self._check_queue and len(self._check_queue) < 800:
+                if unique not in self._check_queue and len(self._check_queue) < MAX_QUEUED_CHECKS:
                     self._check_queue.append(unique)
                 return
             if self.missing_locations:
@@ -665,13 +879,18 @@ def _build_context_class():
                     await self._push_vendor_hints()
                     await self._push_tracker()
                     self._tcp_state_sent = True
+            elif cmd == "SETOPTION":
+                await self._set_clipboard_option(arg)
+            elif cmd == "PREVIEWMAP":
+                await self._scout_previews(arg)
             elif cmd == "CHECK":
                 unique = canonical_unique(arg)
                 if not is_valid_check_unique(unique):
                     logger.debug("CHECK ignored garbage unique %r", unique)
                     return
                 if not self._ap_ready:
-                    self._check_queue.append(unique)
+                    if unique not in self._check_queue and len(self._check_queue) < MAX_QUEUED_CHECKS:
+                        self._check_queue.append(unique)
                     return
                 await self.on_check(unique)
             elif cmd == "CONNECT":
@@ -721,6 +940,8 @@ def _build_context_class():
                 logger.debug("unknown game command: %s", line)
 
         def on_deathlink(self, data: dict) -> None:
+            if "DeathLink" not in self.tags:
+                return
             super().on_deathlink(data)
             cause = one_line(str(data.get("cause") or ""), "Death Link")
             async_start(self.send_game("DEATHLINK " + cause), name="postal2-deathlink")
@@ -771,6 +992,7 @@ def _build_context_class():
                 except Exception:
                     pass
             self._tcp_state_sent = False
+            self._preview_map = ""
             await self.send_game("WELCOME")
             if self.slot:
                 await self.send_game("SEED " + (self.ap_seed or "same"))
@@ -783,7 +1005,7 @@ def _build_context_class():
             try:
                 while True:
                     raw = await reader.readline()
-                    if not raw:
+                    if not raw or self.game_writer is not writer:
                         break
                     line = raw.decode("ascii", errors="replace").replace("\r", "").rstrip("\n")
                     await self.handle_game_line(line)

@@ -19,9 +19,27 @@ var config string APSlot;
 var config string APPassword;
 // Live slot name from the Postal 2 Client. The config default is "Dude".
 var string APSlotLabel;
+// Supplied by the connected client, never carried in a save or across seeds.
+var transient string PetitionText;
 var float BKFrac;
 var APLink Bridge;
+var APLootManager LootManager;
+
+// A scenery prop has no pickup class. Keep it in the same preview pool.
+struct PreviewModel
+{
+	var string CheckID;
+	var StaticMesh Model;
+	var class<Pickup> Kind;
+	var bool bTrap;
+};
+
+// Only the loaded map is scouted. No item names or models travel.
+var array<PreviewModel> PreviewModels;
+var int PreviewRevision;
+var APTokenPreview PreviewPool[12];
 var array<string> RecordedChecks;
+var transient int CheckRevision; // Includes checks beyond the capped legacy arrays.
 var array<string> PendingItems;
 var string LastMapKey;
 var string LastVisitKey;
@@ -58,11 +76,16 @@ var bool bGimpTrapHadCop;
 var bool bVendorDirty;
 var bool bNeedStripCollected;
 var bool bCheckedSyncReady;
+// Vanilla can open the map from inside a completion callback, before we
+// have sent its check. These callbacks can nest.
+var transient int ErrandCheckDepth;
 var bool bRecBlobsRepaired;
 // This map already armed the crowd. A second pass hands them another gun.
 var bool bApocalypseRiotDone;
 // Errand map was up when the week ended. Show the paper once it closes.
 var bool bApocalypseNewsPending;
+// Local to the trailer transition. A synced FridayHome can predate the last errand.
+var transient bool bEndingWeek;
 var byte ClinicNeedCached;
 var float LastCatchUpTime;
 var string VHintU[32];
@@ -73,7 +96,7 @@ var int VHintCount;
 var string GreyBlob;
 var array<string> GreyBlobs;
 const RecCheckCap = 800;
-const RecBlobPartCap = 96;
+const RecBlobPartCap = 128;
 const RecBlobLenCap = 960;
 var int APTrackerInLogic;
 var int APTrackerLeft;
@@ -106,6 +129,7 @@ event PostTravel(P2Pawn PlayerPawn)
 
 	Super.PostTravel(PlayerPawn);
 	RepairRecBlobs();
+	RestoreSavedErrandChecks();
 	if (IsIntroMap())
 	{
 		EnsureBridge();
@@ -171,6 +195,7 @@ event PostLoadGame()
 	Super.PostLoadGame();
 	DropTravelledGreyList();
 	RepairRecBlobs();
+	RestoreSavedErrandChecks();
 	EnsureBridge();
 	ClinicNeedCached = 0;
 	if (APState() != None)
@@ -384,10 +409,10 @@ function EnsureBridge()
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// Errand completions are the real location checks. After Super marks the
-// errand done, the newest CompletedErrands entry is the one that just fired.
+// Report every completion added by this gameplay event, even if one
+// errand triggered another while the first callback was still running.
 //
-// Buying milk from the Paradise clerk does NOT go through MilkPickup — the
+// Buying milk from the Paradise clerk does NOT go through MilkPickup â€” the
 // cashier calls this with MilkInv. Treat that as GetMilk even if Super
 // does not consider the errand complete.
 ///////////////////////////////////////////////////////////////////////////////
@@ -400,13 +425,17 @@ function bool CheckForErrandCompletion(
 	optional string SendToURL)
 {
 	local bool bCompleted;
-	local int i, DayIndex, ErrandIndex;
+	local int i, FirstNew, LastNew, DayIndex, ErrandIndex;
 	local string UniqueName;
 
 	if (Other != None && Other.Tag == 'VoteScreen' && !IsUnlocked("ERRAND:Vote"))
 		return false;
 
+	if (TheGameState != None)
+		FirstNew = TheGameState.CompletedErrands.Length;
+	ErrandCheckDepth++;
 	bCompleted = Super.CheckForErrandCompletion(Other, Another, ActionPawn, ThisPlayer, bPremature, SendToURL);
+	ErrandCheckDepth--;
 	if (!bCompleted)
 		bCompleted = TryCompleteOffDayErrand(Other, Another, ActionPawn, bPremature);
 
@@ -418,8 +447,8 @@ function bool CheckForErrandCompletion(
 
 	if (bCompleted && TheGameState != None)
 	{
-		i = TheGameState.CompletedErrands.Length - 1;
-		if (i >= 0)
+		LastNew = TheGameState.CompletedErrands.Length;
+		for (i = FirstNew; i < LastNew; i++)
 		{
 			DayIndex = TheGameState.CompletedErrands[i].Day;
 			ErrandIndex = TheGameState.CompletedErrands[i].Errand;
@@ -428,7 +457,8 @@ function bool CheckForErrandCompletion(
 				&& ErrandIndex >= 0 && ErrandIndex < Days[DayIndex].Errands.Length)
 			{
 				UniqueName = Days[DayIndex].Errands[ErrandIndex].UniqueName;
-				SendCheck(UniqueName);
+				if (!HasRecordedCheck(UniqueName))
+					SendCheck(UniqueName);
 				if (IsAnyDayErrand(UniqueName))
 					SaveErrandOnAllDays(UniqueName);
 			}
@@ -489,6 +519,13 @@ function bool IsAnyDayErrand(string UniqueName)
 	return UniqueName ~= "GetSignatures";
 }
 
+// The vanilla restore uses saved indices, including the extra Petition slot.
+function RestoreDayAndErrands()
+{
+	EnsureAnyDayPetition();
+	Super.RestoreDayAndErrands();
+}
+
 // Petition lives on Tuesday in vanilla. Point every weekday at that same
 // object so the map can write it on whichever day you are on, without
 // making it a Tuesday unlock.
@@ -512,8 +549,6 @@ function EnsureAnyDayPetition()
 		Days[d].Errands.Insert(i, 1);
 		Days[d].Errands[i] = Src;
 		Days[d].ActiveErrands = -1;
-		if (Src.bCompleted && TheGameState != None && !GameStateHasErrand(d, i))
-			SaveCompletedErrand(d, i);
 	}
 }
 
@@ -546,6 +581,13 @@ function bool PickupQuery(Pawn Other, Pickup Item)
 
 	if (Other != None && P2Player(Other.Controller) != None && Item != None)
 	{
+		// Never award a shuffled first-match ID from an unconverted stack.
+		// Let the batch bind that pile to a specific APWorldPickup first.
+		if (LootSanityEnabled() && APWorldPickup(Item) == None && APShopPickup(Item) == None
+			&& !IsErrandWorldPickup(Item) && IsMapTokenOpen()
+			&& (!bCheckedSyncReady || LootManager == None || !LootManager.bReady)
+			&& WorldPickupUnique(Item) != "")
+			return false;
 		if (APWorldPickup(Item) != None && APWorldPickup(Item).APUnique != ""
 			&& HasRecordedCheck(APWorldPickup(Item).APUnique))
 		{
@@ -724,7 +766,9 @@ function CompleteErrandWithPickup(string UniqueName, Actor Item, Pawn ActionPawn
 	P = P2Player(ActionPawn.Controller);
 	if (P == None)
 		P = GetPlayer();
+	ErrandCheckDepth++;
 	bDid = Super.CheckForErrandCompletion(Item, None, ActionPawn, P, false);
+	ErrandCheckDepth--;
 	if (!bDid)
 		ForceErrandByName(UniqueName);
 	SendCheck(UniqueName);
@@ -951,6 +995,7 @@ function RecordCheck(string UniqueName)
 	}
 	if (RecordedChecks.Length < RecCheckCap)
 		RecordedChecks[RecordedChecks.Length] = UniqueName;
+	CheckRevision++;
 	NoteCatalogCheck(UniqueName);
 	MaybeStartApocalypse();
 	if (UniqueName ~= "PickupLaundry")
@@ -977,7 +1022,9 @@ function MarkRemoteCheckLine(string Arg)
 	{
 		Guard++;
 		U = NextPipeToken(Rest);
-		if (U != "")
+		// CHECKED includes locations paid out by another slot's collect.
+		// Even an older client must not complete the campaign this way.
+		if (U != "" && (Left(U, 3) ~= "SC_" || !IsCampaignErrand(U)))
 			MarkRemoteCheck(U);
 	}
 }
@@ -1101,7 +1148,9 @@ function RemoveCollectedWorldPickups()
 					break;
 			}
 		}
-		if (N == 0)
+		// Lootsanity matches raw piles in bounded batches, never in a full
+		// pickup-by-catalog scan on load.
+		if (N == 0 && !LootSanityEnabled())
 		{
 			Iter = 0;
 			foreach AllActors(class'Pickup', Item)
@@ -1211,20 +1260,24 @@ function ApplyAPSeed(string Seed, bool bReset)
 {
 	local APGameState GS;
 
+	PetitionText = "";
 	GS = APState();
 	if (GS == None)
 		return;
 	if (bReset)
 	{
+		GS.CompletedErrands.Length = 0;
+		GS.ErrandsCompletedToday = 0;
 		GS.RecordedChecks.Length = 0;
 		GS.RecordedBlob = "";
 		ClearRecBlobs(GS);
 		RecordedChecks.Length = 0;
 		GS.Unlocks.Length = 0;
-		GS.FillerApplied.Length = 0;
+		GS.ResetFiller();
 		GS.TrapApplied.Length = 0;
 		GS.ATMSent.Length = 0;
 		GS.VisitedMaps.Length = 0;
+		GS.bWarpLibrary = false;
 		GS.AreaTokenVO.Length = 0;
 		GS.ScroungeLock.Length = 0;
 		GS.TokenMapK.Length = 0;
@@ -1361,34 +1414,67 @@ function bool IsListedWorldToken(Pickup Item, out string U)
 function bool FireHintFlares(P2Pawn Dude)
 {
 	local Pickup Item;
-	local vector Spots[96];
-	local int N, i, Iter;
+	local APTokenSprite Logo;
+	local array<vector> Spots;
+	local int i, N, Bursts;
+	local float Dist, Nearest;
 	local string U;
-	local APHintFlareRocket R;
+	local APHintFlareRocket R, Closest;
+	local APHintFlareSfx Active;
 	local rotator Up;
 
-	foreach AllActors(class'Pickup', Item)
+	if (Dude == None)
+		return false;
+	// Don't layer volleys or spend another charge while the first is sounding.
+	foreach DynamicActors(class'APHintFlareSfx', Active)
+		if (!Active.bDeleteMe)
+		{
+			ShowAPMessage("A hint flare is already active.");
+			return false;
+		}
+
+	if (LootSanityEnabled())
 	{
-		Iter++;
-		if (Iter > 800)
-			break;
-		if (!IsListedWorldToken(Item, U))
-			continue;
-		if (N >= 96)
-			break;
-		Spots[N] = Item.Location + vect(0,0,16);
-		N++;
+		// One sprite per live check, independent of glow and item previews.
+		// Avoid the hidden source pickups and the old 96-location cutoff.
+		foreach DynamicActors(class'APTokenSprite', Logo)
+			if (!Logo.bDeleteMe && IsListedWorldToken(Logo.Target, U))
+				Spots[Spots.Length] = Logo.Target.Location + vect(0,0,16);
 	}
-	if (N == 0)
+	else
+	{
+		foreach AllActors(class'Pickup', Item)
+			if (IsListedWorldToken(Item, U))
+				Spots[Spots.Length] = Item.Location + vect(0,0,16);
+	}
+	if (Spots.Length == 0)
 	{
 		ShowAPMessage("No AP tokens on this map to flare.");
 		return false;
 	}
+
+	// Dense maps get one burst per marker instead of five overlapping effects.
+	Bursts = class'APHintFlareRocket'.default.BurstCount;
+	if (Spots.Length > 96)
+		Bursts = 1;
 	Up.Pitch = 16384;
-	Up.Yaw = 0;
-	Up.Roll = 0;
-	for (i = 0; i < N; i++)
+	for (i = 0; i < Spots.Length; i++)
+	{
 		R = Spawn(class'APHintFlareRocket',,, Spots[i], Up);
+		if (R == None)
+			continue;
+		R.BurstCount = Bursts;
+		N++;
+		Dist = VSize(Spots[i] - Dude.Location);
+		if (Closest == None || Dist < Nearest)
+		{
+			Closest = R;
+			Nearest = Dist;
+		}
+	}
+	if (Closest == None)
+		return false;
+	Closest.StartSound();
 	ShowAPMessage("Hint flare: "$string(N)$" rockets");
 	return true;
 }
@@ -1489,11 +1575,14 @@ function FlushPendingItems()
 	}
 }
 
-function SendSavedErrands()
+// Import actual saved gameplay at load time, before any new grants arrive.
+// ReplayRecordedChecks sends these along with the rest on connection.
+function RestoreSavedErrandChecks()
 {
 	local int i, DayIndex, ErrandIndex;
+	local string U;
 
-	if (TheGameState == None)
+	if (TheGameState == None || DifficultyLocked())
 		return;
 
 	for (i = 0; i < TheGameState.CompletedErrands.Length; i++)
@@ -1502,10 +1591,14 @@ function SendSavedErrands()
 		ErrandIndex = TheGameState.CompletedErrands[i].Errand;
 		if (DayIndex >= 0 && DayIndex < Days.Length
 			&& Days[DayIndex] != None
-			&& ErrandIndex >= 0 && ErrandIndex < Days[DayIndex].Errands.Length)
-			SendCheck(Days[DayIndex].Errands[ErrandIndex].UniqueName);
+			&& ErrandIndex >= 0 && ErrandIndex < Days[DayIndex].Errands.Length
+			&& Days[DayIndex].Errands[ErrandIndex] != None)
+		{
+			U = Days[DayIndex].Errands[ErrandIndex].UniqueName;
+			if (IsUnlocked("ERRAND:"$U) || IsVanillaFollowupErrand(U))
+				RecordCheck(U);
+		}
 	}
-
 }
 
 function ApplyTrap(string TrapName)
@@ -1642,11 +1735,9 @@ function bool WearingGimp()
 
 function bool MustWalkHomeApocalypse()
 {
-	if (TheGameState != None && TheGameState.bIsApocalypse)
-		return true;
-	if (AllErrandsRecorded() && !HasRecordedCheck("FridayHome"))
-		return true;
-	return false;
+	// Check the errands even before the riot starts, including a warp
+	// that was armed or thrown before the final check arrived.
+	return (TheGameState != None && TheGameState.bIsApocalypse) || AllErrandsRecorded();
 }
 
 function string TimeWarpBlockedReason()
@@ -1657,7 +1748,7 @@ function string TimeWarpBlockedReason()
 		return "Connect in the Postal 2 Client first.";
 	if (MustWalkHomeApocalypse())
 		return "Time Warp is broken. Walk home through the Apocalypse.";
-	if (IsGimpTrapLocked() || WearingGimp())
+	if (InBurningLibraryEscape() || IsGimpTrapLocked() || WearingGimp())
 		return "Can't Time Warp in the gimp suit.";
 	return "";
 }
@@ -1690,13 +1781,21 @@ function BreakTimeWarpItem()
 			KillList[i].Destroy();
 }
 
+function bool ShouldRunApocalypse()
+{
+	// AP can replay Home before this save reaches the trailer. Only the
+	// local ending sequence should stop the riot once all 19 checks are in.
+	if (TheGameState == None || bEndingWeek || !AllErrandsRecorded())
+		return false;
+	return !IsIntroMap() && !IsMainMenuMap() && !IsFinishedDayMap()
+		&& !(MapKey() ~= "Credits");
+}
+
 function MaybeStartApocalypse(optional bool bTravel)
 {
 	local bool bWas;
 
-	if (TheGameState == None || HasRecordedCheck("FridayHome") || !AllErrandsRecorded())
-		return;
-	if (IsIntroMap() || IsFinishedDayMap())
+	if (!ShouldRunApocalypse())
 		return;
 	bWas = TheGameState.bIsApocalypse;
 	// Map load finishes the sky, the crowd, and the state in StartUp.
@@ -1777,6 +1876,13 @@ function PutOnKeepGimp()
 		ShowAPMessage("Walk home in the gimp suit to get your clothes back.");
 }
 
+// Return Book starts the escape. The first exit, even off the hunt day,
+// unlocks library travel. Block warps while the suit is still being applied.
+function bool InBurningLibraryEscape()
+{
+	return (MapKey() ~= "LIBRARY2" && !StoryWarpUnlocked(7));
+}
+
 // First visit to the brewery, before the exit sets bWarpBrewery.
 function bool InBreweryEscape()
 {
@@ -1849,13 +1955,16 @@ function ApplyWarpLockGimp()
 	}
 	if (IsGimpTrapLocked())
 	{
+		// Startup can restore the saved outfit after the lock was set.
+		if (Dude != None && InBurningLibraryEscape() && !WearingGimp())
+			WearGimpNow();
 		// Do not promote a map trap into the permanent lock once laundry
 		// can no longer clear it.
 		if (InBreweryEscape() && !HasRecordedCheck("PickupLaundry"))
 			PutOnKeepGimp();
 		return;
 	}
-	if (K ~= "LIBRARY2" && (GS == None || !GS.bWarpLibrary))
+	if (InBurningLibraryEscape())
 		StartGimpTrap();
 	else if (InBreweryEscape())
 	{
@@ -3707,10 +3816,6 @@ function UnlockCampaignErrand(string UniqueName)
 	bWasActive = Days[Day].IsErrandActive(Errand);
 	SetErrandAvailable(UniqueName, true, true);
 	GrantErrandTools(UniqueName);
-	if (TheGameState != None && GameStateHasErrand(Day, Errand))
-		SendCheck(UniqueName);
-	else if (TheGameState != None && !GameStateHasErrand(Day, Errand))
-		Days[Day].Errands[Errand].bCompleted = false;
 	if (!IsAnyDayErrand(UniqueName))
 		UnlockDayFromErrand(Day);
 	if (IsAnyDayErrand(UniqueName))
@@ -4980,7 +5085,7 @@ function string ClipboardMapPickupsLeft()
 
 function string ClipboardHuntMaps()
 {
-	local string Keys[26];
+	local string Keys[27];
 	local string S, K;
 	local int a, Today, D;
 
@@ -5012,11 +5117,12 @@ function string ClipboardHuntMaps()
 	Keys[23] = "COMPOUND";
 	Keys[24] = "PARCELCENTER";
 	Keys[25] = "JUNKYARD";
+	Keys[26] = "PARADE";
 	S = "";
-	for (a = 0; a < 26; a++)
+	for (a = 0; a < ArrayCount(Keys); a++)
 	{
 		K = Keys[a];
-		D = MapTokenDayForKey(K);
+		D = HuntDayForKey(K);
 		if (D != Today)
 			continue;
 		if (S == "")
@@ -5504,9 +5610,7 @@ function StartApocalypse()
 {
 	local bool bWas;
 
-	if (TheGameState == None || Level.IsDemoBuild())
-		return;
-	if (!AllErrandsRecorded() || HasRecordedCheck("FridayHome"))
+	if (Level.IsDemoBuild() || !ShouldRunApocalypse())
 		return;
 	if (TheGameState.bIsApocalypse && bApocalypseRiotDone && !bApocalypseNewsPending
 		&& (StartingUp() || IsInState('RunningApocalypse')))
@@ -5561,8 +5665,13 @@ function AtPlayerHouse(P2Player p2p, optional bool bForce)
 	local string Reminder;
 	local int Friday;
 
+	if (bEndingWeek)
+		return;
 	if (AllErrandsRecorded())
 	{
+		// SendCheck can synchronously call MaybeStartApocalypse. Keep it
+		// and the world poll from restarting the riot during the ending.
+		bEndingWeek = true;
 		SendCheck("FridayHome");
 		SendGoal();
 		if (TheGameState != None)
@@ -5803,16 +5912,18 @@ function SetOption(string Key, int Value)
 		GS.bATMSanity = On;
 	else if (Key ~= "GLOW")
 	{
-		GS.bTokenGlow = On;
-		if (!On)
-			StripTokenGlows();
-		NextGlowUpdate = 0;
-		NextMachineGlowUpdate = 0;
+		if (GS.bTokenGlow != On)
+		{
+			GS.bTokenGlow = On;
+			RefreshTokenLights();
+		}
+		return;
 	}
 	else if (Key ~= "BEEP")
 	{
 		GS.bTokenBeep = On;
 		NextMachineGlowUpdate = 0;
+		return;
 	}
 	else if (Key ~= "DURABILITY")
 		GS.bMeleeDurability = On;
@@ -5835,7 +5946,10 @@ function SetOption(string Key, int Value)
 	else if (Key ~= "LOOTSANITY")
 		GS.bLootSanity = On;
 	else if (Key ~= "DEATHLINK")
+	{
 		GS.bDeathLink = On;
+		return;
+	}
 	else if (Key ~= "STARTDAY")
 	{
 		if (Value < 0)
@@ -5961,8 +6075,8 @@ function ReportDudeDeath()
 		bDeathFromLink = false;
 		return;
 	}
-	EnsureBridge();
-	if (Bridge != None)
+	// A death is a live event. Never replay one after reconnecting.
+	if (Bridge != None && Bridge.IsConnected())
 		Bridge.SendLine("DIED");
 }
 
@@ -5973,12 +6087,27 @@ function float CatalogMatchRadius()
 	return 280;
 }
 
-function StripTokenGlows()
+// Refresh existing tokens without rerunning loot conversion. The Lootsanity
+// manager assigns its six lights on its next scan, even off the hunt day.
+function RefreshTokenLights()
 {
+	local APTokenSprite S;
 	local APCheckGlow Glow;
+
+	if (!TokenGlowEnabled())
+		StripPickupGlows();
+	else if (!LootSanityEnabled())
+	{
+		foreach DynamicActors(class'APTokenSprite', S)
+			if (S.Target != None && !S.Target.bDeleteMe)
+				EnsureCheckGlow(S.Target);
+	}
+
+	// Machine actors also own the heartbeat. Keep them when only light is off.
 	foreach DynamicActors(class'APCheckGlow', Glow)
-		if (Glow != None)
-			Glow.Destroy();
+		if (Glow.bMachine)
+			Glow.ApplyLightMode();
+	NextMachineGlowUpdate = 0;
 }
 
 function StripPickupGlows()
@@ -6280,13 +6409,12 @@ function SyncErrandCompletion()
 			if (EB == None)
 				continue;
 			U = EB.UniqueName;
-			bDone = EB.bCompleted || HasRecordedCheck(U) || GameStateHasErrand(d, e);
-			if (bDone)
-			{
-				EB.bCompleted = true;
-				if (!Days[d].IsErrandActive(e))
-					Days[d].ActivateErrand(e);
-			}
+			// ErrandBase objects outlive maps and saves. A leftover flag
+			// cannot independently cross a chore off the new to-do list.
+			bDone = HasRecordedCheck(U) || (ErrandCheckDepth > 0 && GameStateHasErrand(d, e));
+			EB.bCompleted = bDone;
+			if (bDone && !Days[d].IsErrandActive(e))
+				Days[d].ActivateErrand(e);
 		}
 	}
 }
@@ -6550,7 +6678,7 @@ function string VisitKey()
 {
 	local string K;
 	K = MapKey();
-	if (K ~= "GREENBELT1" || K ~= "GREENBELT2" || K ~= "PARADE")
+	if (K ~= "GREENBELT1" || K ~= "GREENBELT2")
 		return "GREENBELT";
 	if (K ~= "INDUSTRY" || K ~= "INDUSTRY2")
 		return "INDUSTRY";
@@ -6570,7 +6698,7 @@ function string AreaLockGrant(string Dest)
 {
 	if (Dest ~= "LIBRARY1" || Dest ~= "LIBRARY2" || Dest ~= "LIBRARY"
 		|| Dest ~= "EASTMALL" || Dest ~= "WESTMALL" || Dest ~= "CHURCH"
-		|| Dest ~= "HIGHLANDS")
+		|| Dest ~= "HIGHLANDS" || Dest ~= "PARADE")
 		return "DAY:Tuesday";
 	if (Dest ~= "FOREST" || Dest ~= "BREWERY")
 		return "DAY:Wednesday";
@@ -6601,7 +6729,7 @@ function int AreaMinDay(string Dest)
 {
 	if (Dest ~= "LIBRARY1" || Dest ~= "LIBRARY2" || Dest ~= "LIBRARY"
 		|| Dest ~= "EASTMALL" || Dest ~= "WESTMALL" || Dest ~= "CHURCH"
-		|| Dest ~= "HIGHLANDS")
+		|| Dest ~= "HIGHLANDS" || Dest ~= "PARADE")
 		return 1;
 	if (Dest ~= "FOREST" || Dest ~= "BREWERY")
 		return 2;
@@ -6902,6 +7030,8 @@ function string PrettyLocName(string U)
 			return "Vending Machine";
 		return "Vending Machine "$StripLeadingZeros(Mid(U, last + 1));
 	}
+	if (U ~= "Enter_PARADE")
+		return "Enter "$AreaAbbrev("PARADE");
 	if (Left(U, 6) ~= "Enter_")
 		return "Enter "$Mid(U, 6);
 	return U;
@@ -6918,7 +7048,7 @@ function int MapPickupCap(string K)
 		|| K ~= "FOREST" || K ~= "BREWERY" || K ~= "NAPALM" || K ~= "SUBURBS-1"
 		|| K ~= "SUBURBS-2" || K ~= "SUBURBS-3" || K ~= "SUBURBS-4"
 		|| K ~= "SLAUGHTERHOUSE" || K ~= "COMPOUND" || K ~= "PARCELCENTER"
-		|| K ~= "JUNKYARD")
+		|| K ~= "JUNKYARD" || K ~= "PARADE")
 		return 12;
 	return 0;
 }
@@ -7012,15 +7142,11 @@ function ReportMapEntry()
 		return;
 	}
 	bReturnVisit = GS.HasVisitedMap(K);
-	if (GS.HasVisitedMap(K))
-	{
-		V = VisitKey();
-		LastVisitKey = V;
-		return;
-	}
-	GS.RecordVisitedMap(K);
-
-	SendCheck("Enter_"$K);
+	if (!bReturnVisit)
+		GS.RecordVisitedMap(K);
+	// Earlier saves could mark the farm visited without sending its check.
+	if (!bReturnVisit || (K ~= "PARADE" && !HasRecordedCheck("Enter_PARADE")))
+		SendCheck("Enter_"$K);
 	V = VisitKey();
 	LastVisitKey = V;
 }
@@ -7065,9 +7191,8 @@ function bool StoryWarpUnlocked(int Slot)
 	return false;
 }
 
-// Leaving the map is what opens these during play. A catch-up (load, or the
-// client pushing CHECKED) can complete the errand in a save that never took
-// that exit. The same flags drive Time Warp slots 6, 7, 8, 9, and 0.
+// Restore story warps from completed errands during catch-up. ReturnBook
+// precedes the fire, so only a library exit unlocks slots 6 and 7.
 function UnlockStoryWarpsFromErrands()
 {
 	local APGameState GS;
@@ -7077,8 +7202,6 @@ function UnlockStoryWarpsFromErrands()
 		return;
 	if (HasRecordedCheck("PickupPackage"))
 		GS.bWarpParcel = true;
-	if (HasRecordedCheck("ReturnBook"))
-		GS.bWarpLibrary = true;
 	if (HasRecordedCheck("GetNapalm"))
 		GS.bWarpNapalm = true;
 	if (HasRecordedCheck("VisitDad") && HasRecordedCheck("PickupLaundry"))
@@ -7120,6 +7243,8 @@ function int CountGlowingPickups()
 	local string U, Seen;
 	local int N, Iter;
 
+	if (LootSanityEnabled())
+		return CountAreaTokens(MapKey());
 	foreach AllActors(class'Pickup', Item)
 	{
 		Iter++;
@@ -7414,6 +7539,7 @@ function string AreaAbbrev(string K)
 	if (K ~= "BREWERY") return "Brewery";
 	if (K ~= "ESTATES") return "Chicken Queen Estates";
 	if (K ~= "JUNKYARD") return "Junkyard";
+	if (K ~= "PARADE") return "Earl's Elephant Farm";
 	if (K ~= "FOREST") return "Forest";
 	if (K ~= "UNDERHUB") return "Sewers";
 	if (K ~= "TORABORA") return "Tora Bora";
@@ -7483,7 +7609,9 @@ function AnnounceMapPickups()
 		return;
 
 	N = CountMapTokensLeft();
-	if (N <= 0)
+	if (N < 0)
+		return;
+	if (N == 0)
 	{
 		if (!bAnnouncedAllFound)
 		{
@@ -7608,8 +7736,97 @@ function RestoreErrandPickup(Pickup Item)
 		Item.SetDrawScale(C.default.DrawScale);
 }
 
+function SetTokenPreview(string U, string Grant)
+{
+	local int i;
+	local PreviewModel Item;
+
+	if (!(Left(U, 3) ~= "SC_") && !(Left(U, 5) ~= "VBUY_"))
+		return;
+	Item = class'APTokenPreview'.static.ModelFor(Grant);
+	if (Item.Model == None)
+		return;
+	for (i = 0; i < PreviewModels.Length; i++)
+		if (PreviewModels[i].CheckID ~= U)
+			return;
+	if (i >= 512)
+		return;
+	Item.CheckID = U;
+	PreviewModels[i] = Item;
+	PreviewRevision++;
+}
+
+// Nearby tokens only. If a stack exceeds the budget, keep the closest
+// previews, with a small margin so adjacent piles don't keep swapping.
+function TryTokenPreview(APTokenSprite S, Pawn Dude, float Dist)
+{
+	local int i, Slot;
+	local float D, Furthest;
+	local APTokenPreview V;
+
+	if (S.Preview != None || Dist >= class'APTokenPreview'.default.StartDistance
+		|| S.CheckID == "" || PreviewModels.Length == 0)
+		return;
+	if (S.LastRevision != PreviewRevision)
+	{
+		S.LastRevision = PreviewRevision;
+		S.PreviewIndex = -1;
+		for (i = 0; i < PreviewModels.Length; i++)
+			if (PreviewModels[i].CheckID ~= S.CheckID)
+			{
+				S.PreviewIndex = i;
+				break;
+			}
+	}
+	if (S.PreviewIndex < 0 || S.PreviewIndex >= PreviewModels.Length)
+		return;
+	Slot = -1;
+	Furthest = Dist + 32;
+	for (i = 0; i < ArrayCount(PreviewPool); i++)
+	{
+		V = PreviewPool[i];
+		if (V == None || V.Logo == None)
+		{
+			Slot = i;
+			break;
+		}
+		D = VSize(V.Location - Dude.Location);
+		if (D > Furthest)
+		{
+			Slot = i;
+			Furthest = D;
+		}
+	}
+	if (Slot < 0)
+		return;
+	V = PreviewPool[Slot];
+	if (V == None)
+	{
+		V = Spawn(class'APTokenPreview', self,, S.Location);
+		PreviewPool[Slot] = V;
+	}
+	if (V == None)
+		return;
+	if (V.Logo != None)
+		V.ReleaseLogo();
+	if (!V.ShowItem(S, PreviewModels[S.PreviewIndex]))
+		S.PreviewIndex = -1;
+}
+
 function ClearScroungeCatalog()
 {
+	local int i;
+
+	for (i = 0; i < ArrayCount(PreviewPool); i++)
+		if (PreviewPool[i] != None)
+			PreviewPool[i].ReleaseLogo();
+	PreviewModels.Length = 0;
+	PreviewRevision++;
+	if (LootManager != None)
+	{
+		LootManager.bReady = false;
+		LootManager.ResetBuild();
+	}
 	CatU.Length = 0;
 	CatCls.Length = 0;
 	CatMap.Length = 0;
@@ -7640,7 +7857,7 @@ function AddScroungeCatalog(string UniqueName, string Cls, string MapK, int X, i
 	Loc.X = X;
 	Loc.Y = Y;
 	Loc.Z = Z;
-	if (IsBlockedTokenSpot(MapK, Loc))
+	if (IsBlockedTokenSpot(MapK, Loc, Cls))
 		return;
 	n = CatU.Length;
 	if (n > 0 && CatU[n - 1] ~= UniqueName)
@@ -7737,7 +7954,7 @@ function ParseScroungeLine(string Arg)
 	NextGlowUpdate = 0;
 }
 
-function bool IsBlockedTokenSpot(string MapK, vector Loc)
+function bool IsBlockedTokenSpot(string MapK, vector Loc, optional string Cls)
 {
 	local vector Box;
 
@@ -7746,7 +7963,8 @@ function bool IsBlockedTokenSpot(string MapK, vector Loc)
 		Box.X = -4261;
 		Box.Y = -4189;
 		Box.Z = -150;
-		if (VSize(Loc - Box) < 120)
+		// This exclusion is for Glock ammo. Bass Sniffer 3 is nearby.
+		if (!(Cls ~= "RadarPickup") && VSize(Loc - Box) < 120)
 			return true;
 		Box.X = -8315;
 		Box.Y = -2402;
@@ -7805,7 +8023,9 @@ function bool IsBlockedTokenSpot(string MapK, vector Loc)
 		if (VSize(Loc - Box) < 20)
 			return true;
 	}
-	if (Abs(Loc.Z) < 8)
+	// The Tora Bora shovel is on the explosive barrel room crates at Z=-5.
+	// Keep the old sky-pile guard for seeds with misread coordinates.
+	if (Abs(Loc.Z) < 8 && !(MapK ~= "TORABORA" && Cls ~= "ShovelPickup"))
 	{
 		if (MapK ~= "SUBURBS-2" || MapK ~= "SUBURBS-4"
 			|| MapK ~= "GREENBELT1" || MapK ~= "GREENBELT2"
@@ -7847,7 +8067,8 @@ function bool IsBlockedTokenSpot(string MapK, vector Loc)
 		Box.X = -4616;
 		Box.Y = -10559;
 		Box.Z = -5209;
-		if (VSize(Loc - Box) < 40)
+		// The Crackola exclusion overlaps Police Station Catnip 2.
+		if (!(Cls ~= "CatnipPickup") && VSize(Loc - Box) < 40)
 			return true;
 		// Catnip 1 inside a cardboard box. Tight so Catnip 2 stays.
 		Box.X = -5415;
@@ -7888,7 +8109,7 @@ function string WorldPickupUnique(Pickup Item)
 		Want.X = CatX[idx];
 		Want.Y = CatY[idx];
 		Want.Z = CatZ[idx];
-		if (IsBlockedTokenSpot(K, Want))
+		if (IsBlockedTokenSpot(K, Want, CatCls[idx]))
 			continue;
 		if (VSize(Item.Location - Want) < CatalogMatchRadius())
 			return CatU[idx];
@@ -7910,7 +8131,8 @@ function string CatalogUniqueForPickup(Pickup Item)
 		if (!CatalogHasUnique(U))
 			U = "";
 	}
-	if (U == "")
+	// Only the manager can assign a specific check to a dense stack.
+	if (U == "" && !LootSanityEnabled())
 		U = WorldPickupUnique(Item);
 	return U;
 }
@@ -8121,6 +8343,33 @@ function ApplyTokenSpawnNudge(out vector Loc, string U)
 			Loc.Y += 56;
 			return;
 		}
+	}
+	// Greenbelt river. Center the shears under the arch, clear
+	// of the sloped side and below the bridge deck.
+	if (U ~= "SC_GREENBELT1_ShearsPickup_01")
+	{
+		Loc = vect(-6144,587,-1952);
+		return;
+	}
+	// Asylum operating room. Keep the lower medkit in the aisle (-X)
+	// between the two upper medkits instead of inside the shelf backing.
+	if (U ~= "SC_GREENBELT1_MedKitPickup_16")
+	{
+		Loc = vect(5308,1593,-1167);
+		return;
+	}
+	// East Mall, Pornstrom high shelf. The aisle runs diagonally toward
+	// -X/+Y from the ammo. Keep the checks separate and within standing
+	// reach (floor Z 16, token Z 168 after SpawnAPWorldAt adds 16).
+	if (U ~= "SC_EASTMALL_MP5AmmoPickup_03")
+	{
+		Loc = vect(8320,-2640,152);
+		return;
+	}
+	if (U ~= "SC_EASTMALL_MP5AmmoPickup_04")
+	{
+		Loc = vect(8384,-2576,152);
+		return;
 	}
 	// Clinic Area Warehouse North: Medkit 2 catalog is west of the shelf.
 	if (U ~= "SC_INDUSTRY_MedKitPickup_02")
@@ -8437,7 +8686,7 @@ function Pickup ConvertToAPToken(Pickup Item, optional string ForcedUnique)
 	}
 	if (TokenExistsForUnique(U, Item))
 		return None;
-	if (IsBlockedTokenSpot(MapKey(), Item.Location))
+	if (IsBlockedTokenSpot(MapKey(), Item.Location, string(Item.Class.Name)))
 		return None;
 
 	Loc = Item.Location;
@@ -8460,21 +8709,76 @@ function Pickup ConvertToAPToken(Pickup Item, optional string ForcedUnique)
 	return Token;
 }
 
+// Exact touch centers for tight spaces where the normal clearance search
+// can cross a wall, the Weed Room ceiling or the side of the Clinic dumpster.
+function bool FixedTokenSpot(string U, out vector Spot)
+{
+	if (U ~= "SC_GREENBELT2_DogTreatBoxPickup_01")
+		Spot = vect(-3092,903,-1809);
+	else if (U ~= "SC_GREENBELT2_FastFoodPickup_01")
+		Spot = vect(-3092,988,-1809);
+	else if (U ~= "SC_POLICE_ShotGunPickup_04")
+		Spot = vect(-2108,-10860,-5188);
+	else if (U ~= "SC_INDUSTRY_ShearsPickup_02")
+		Spot = vect(-5976,-2072,-971);
+	else if (Left(U, 12) ~= "SC_EASTMALL_")
+		return ATFDisplaySpot(U, Spot);
+	else
+		return false;
+	return true;
+}
+
+// Keep the pickup cylinders behind the ATF-R-Us metal covers until the
+// breaker opens them. The closed faces are X=4314, Y=559 and Y=-575.
+// Leave room below the wooden headers and on either side of the center bars.
+function bool ATFDisplaySpot(string U, out vector Spot)
+{
+	if (U ~= "SC_EASTMALL_PistolPickup_01") Spot = vect(4280,-364,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_02") Spot = vect(4280,-568,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_03") Spot = vect(4280,-394,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_04") Spot = vect(4280,-304,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_05") Spot = vect(4280,-334,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_06") Spot = vect(4280,-274,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_07") Spot = vect(4280,-538,-222);
+	else if (U ~= "SC_EASTMALL_PistolPickup_08") Spot = vect(4280,-478,-222);
+	else if (U ~= "SC_EASTMALL_MachineGunPickup_03") Spot = vect(4280,-376,-274);
+	else if (U ~= "SC_EASTMALL_MachineGunPickup_05") Spot = vect(4280,-482,-274);
+	else if (U ~= "SC_EASTMALL_RiflePickup_01") Spot = vect(4280,-512,-274);
+	else if (U ~= "SC_EASTMALL_RiflePickup_03") Spot = vect(4280,-316,-274);
+	else if (U ~= "SC_EASTMALL_ShotGunPickup_01") Spot = vect(4280,-346,-274);
+	else if (U ~= "SC_EASTMALL_ShotGunPickup_02") Spot = vect(4280,-508,-222);
+	else if (U ~= "SC_EASTMALL_MachineGunPickup_06") Spot = vect(5136,593,-222);
+	else if (U ~= "SC_EASTMALL_MachineGunPickup_08") Spot = vect(5266,593,-222);
+	else if (U ~= "SC_EASTMALL_RiflePickup_05") Spot = vect(5172,593,-222);
+	else if (U ~= "SC_EASTMALL_RiflePickup_06") Spot = vect(5302,593,-222);
+	else if (U ~= "SC_EASTMALL_MachinegunAmmoPickup_03") Spot = vect(5488,-609,-222);
+	else if (U ~= "SC_EASTMALL_MachinegunAmmoPickup_05") Spot = vect(5642,-609,-222);
+	else if (U ~= "SC_EASTMALL_MachinegunAmmoPickup_07") Spot = vect(5674,-609,-222);
+	else if (U ~= "SC_EASTMALL_ShotGunPickup_06") Spot = vect(5520,-609,-222);
+	else if (U ~= "SC_EASTMALL_ShotGunPickup_08") Spot = vect(5610,-609,-222);
+	else return false;
+	return true;
+}
+
 function APWorldPickup SpawnAPWorldAt(vector Loc, string U)
 {
 	local APWorldPickup Token;
 	local P2Player P;
 	local vector Try;
 	local int i;
+	local bool bFixedSpot;
 
-	if (U ~= "SC_GREENBELT1_MedKitPickup_04")
-		Loc.Z += 96;
-	ApplyTokenSpawnNudge(Loc, U);
-
-	Try = Loc;
-	Try.Z += 16;
+	bFixedSpot = FixedTokenSpot(U, Try);
+	if (!bFixedSpot)
+	{
+		if (U ~= "SC_GREENBELT1_MedKitPickup_04")
+			Loc.Z += 96;
+		ApplyTokenSpawnNudge(Loc, U);
+		Try = Loc;
+		Try.Z += 16;
+	}
 	Token = Spawn(class'APWorldPickup',,, Try);
-	if (Token == None && !(U ~= "SC_POLICE_CopClothesPickup_01")
+	if (Token == None && !bFixedSpot && !(U ~= "SC_POLICE_CopClothesPickup_01")
 		&& !(U ~= "SC_POLICE_CrackPickup_01"))
 	{
 		for (i = 1; i <= 8; i++)
@@ -8497,7 +8801,8 @@ function APWorldPickup SpawnAPWorldAt(vector Loc, string U)
 	if (Token == None)
 		return None;
 	Token.APUnique = U;
-	UncoverIfBuried(Token);
+	if (!bFixedSpot)
+		UncoverIfBuried(Token);
 	DressAPToken(Token);
 	return Token;
 }
@@ -8576,7 +8881,7 @@ function SpawnMissingCatalogTokens()
 		Loc.X = CatX[idx];
 		Loc.Y = CatY[idx];
 		Loc.Z = CatZ[idx];
-		if (IsBlockedTokenSpot(K, Loc))
+		if (IsBlockedTokenSpot(K, Loc, CatCls[idx]))
 			continue;
 		if (Left(U, 3) != "SC_")
 			continue;
@@ -8688,12 +8993,29 @@ function StyleCheckGlow(APCheckGlow Glow, Pickup Item)
 
 function RefreshTokenLooks(optional bool bKeepGlowTimer)
 {
+	local APTokenSprite S;
 	local APWorldPickup Token;
 	local Pickup Item;
 	local APCheckGlow Glow;
 	local int N;
 
 	ForceAPLogoFlags();
+	if (LootSanityEnabled())
+	{
+		foreach DynamicActors(class'APTokenSprite', S)
+		{
+			if (S.Target == None || S.Target.bDeleteMe)
+				continue;
+			S.SetCheckID(TokenUniqueOf(S.Target));
+			if (IsGreyToken(S.CheckID))
+				S.SetLogo(Texture'Archipelago.APLogoGrey');
+			else
+				S.SetLogo(Texture'Archipelago.APLogo');
+		}
+		NextGlowUpdate = 0;
+		NextMachineGlowUpdate = 0;
+		return;
+	}
 	foreach DynamicActors(class'APWorldPickup', Token)
 	{
 		if (Token == None || Token.bDeleteMe)
@@ -8735,6 +9057,15 @@ function APTokenSprite ReuseOrSpawnTokenSprite(Pickup Item)
 
 	if (Item == None)
 		return None;
+	if (LootSanityEnabled())
+	{
+		Keep = FindTokenSprite(Item);
+		if (Keep == None)
+			Keep = Spawn(class'APTokenSprite', Item,, Item.Location);
+		if (Keep != None)
+			Keep.AttachToPickup(Item);
+		return Keep;
+	}
 	Keep = None;
 	foreach DynamicActors(class'APTokenSprite', S)
 	{
@@ -8790,15 +9121,12 @@ function DressAPToken(Pickup Item)
 	S = ReuseOrSpawnTokenSprite(Item);
 	if (S != None)
 	{
-		if (APWorldPickup(Item) != None)
-			U = APWorldPickup(Item).APUnique;
-		if (U == "")
-			U = UniqueForPickup(Item);
+		U = TokenUniqueOf(Item);
 		Logo = Texture'Archipelago.APLogo';
 		if (IsGreyToken(U))
 			Logo = Texture'Archipelago.APLogoGrey';
-		S.Texture = Logo;
-		S.Style = STY_Masked;
+		S.SetCheckID(U);
+		S.SetLogo(Logo);
 		S.bUnlit = true;
 		S.bAcceptsProjectors = false;
 		S.AmbientGlow = 255;
@@ -8839,7 +9167,9 @@ function ConsumeAPToken(Pickup Item)
 				TheGameState.RecordPickup(Item.Name);
 		}
 	}
-	if (Token != None && Token.SourceName != '')
+	if (Token != None && Token.SourcePickup != None)
+		Token.SourcePickup.Destroy();
+	else if (Token != None && Token.SourceName != '')
 	{
 		foreach AllActors(class'Pickup', Src)
 		{
@@ -9151,6 +9481,13 @@ function UpdateCheckGlows()
 		NextGlowUpdate = Level.TimeSeconds + 10.0;
 		return;
 	}
+	// Machines also share the budget on maps without an active hunt.
+	if (LootSanityEnabled() && LootManager == None)
+	{
+		LootManager = Spawn(class'APLootManager', self);
+		if (LootManager != None)
+			LootManager.Game = self;
+	}
 	if (Level.TimeSeconds < NextGlowUpdate)
 		return;
 	if (!IsMapTokenOpen())
@@ -9159,6 +9496,17 @@ function UpdateCheckGlows()
 		return;
 	}
 
+	if (LootSanityEnabled())
+	{
+		// A full sync includes thousands of SCROUNGE and GREY lines. Never
+		// treat an elapsed timeout as a complete catalog in this mode.
+		if (LootManager != None && bCheckedSyncReady)
+		{
+			LootManager.StartBuild();
+			NextGlowUpdate = Level.TimeSeconds + 10.0;
+		}
+		return;
+	}
 	RemoveCollectedWorldPickups();
 	if (!bCheckedSyncReady)
 	{
@@ -10141,8 +10489,9 @@ function PollWorldChecks()
 	if (bNeedStripCollected)
 	{
 		bNeedStripCollected = false;
-		RepairRecBlobs();
-		bCheckedSyncReady = true;
+		// CHECKEDEND already set readiness. A newer SCROUNGECLEAR may
+		// have revoked it before this timer fired.
+		InitRecordedBlob();
 		NextGlowUpdate = 0;
 		RemoveCollectedWorldPickups();
 		ApplyGatedErrands(true);

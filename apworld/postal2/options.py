@@ -79,15 +79,10 @@ class MaxTokens(Range):
     default = 12
 
 
-# Parked. Not on Postal2Options, so it does not appear in the YAML or the
-# website. choose_scrounge still accepts lootsanity, and the mutator still
-# honors OPTION LOOTSANITY. To offer it again, add `lootsanity: Lootsanity`
-# below and pass bool(self.options.lootsanity) from generate_early and
-# fill_slot_data instead of the hardcoded False.
 class Lootsanity(Toggle):
     """When on, every eligible world loot pile becomes an Archipelago token.
-    Blocked / unreachable piles stay out. Hunt days still choose which maps
-    spawn tokens each weekday. Max Tokens Per Map is ignored."""
+    Hunt days still choose which maps spawn tokens each weekday. 
+    Configured Max Tokens Per Map is ignored. WARNING: nearly 3000 checks."""
     display_name = "Lootsanity"
     default = False
 
@@ -161,6 +156,7 @@ class Postal2Options(PerGameCommonOptions):
     vending_sanity: VendingSanity
     vending_slots: VendingSlots
     max_tokens: MaxTokens
+    lootsanity: Lootsanity
     crackola_sanity: CrackolaSanity
     atm_sanity: ATMSanity
     token_glow: TokenGlow
