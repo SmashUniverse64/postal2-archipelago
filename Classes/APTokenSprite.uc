@@ -28,6 +28,8 @@ function SetCheckID(string U)
 
 function SetLogo(Texture T)
 {
+	if (Preview != None && Texture != T)
+		Preview.SyncTokenSkin(T);
 	Texture = T;
 	if (Preview == None)
 		bHidden = false;

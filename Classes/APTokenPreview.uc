@@ -8,6 +8,9 @@ class APTokenPreview extends Actor;
 #exec OBJ LOAD FILE=Zo_Highland_Meshes.usx
 #exec Texture Import File=Textures\APWarpPinSkin.tga Name=APWarpPinSkin Mips=On DXT=1
 #exec NEW StaticMesh File=Models\APWarpPin.ase Name=APWarpPin
+#exec Texture Import File=Textures\APTokenColor.tga Name=APTokenColor Mips=Off DXT=1
+#exec Texture Import File=Textures\APTokenGrey.tga Name=APTokenGrey Mips=Off DXT=1
+#exec NEW StaticMesh File=Models\APTokenMark.ase Name=APTokenMark
 
 var APTokenSprite Logo;
 var APPreviewFade LogoFade;
@@ -29,6 +32,7 @@ static function APGameInfo.PreviewModel ModelFor(string Grant)
 
 	switch (Caps(Grant))
 	{
+		case "APTOKEN": Item.Model = StaticMesh'Archipelago.APTokenMark'; break;
 		case "WARP": Item.Model = StaticMesh'Archipelago.APWarpPin'; break;
 		case "ERRAND:CASHPAYCHECK": Item.Model = StaticMesh'Timb_mesh.bank.money_bag'; break;
 		case "ERRAND:VISITPRIEST": Item.Model = StaticMesh'Timb_mesh.signs.confessional_sign1'; break;
@@ -269,6 +273,22 @@ function PositionModel(APGameInfo.PreviewModel Item)
 	SetDrawScale(Size);
 }
 
+// The GREY list can change after a preview has already faded in.
+function SyncTokenSkin(Texture SpriteSkin)
+{
+	local Texture T;
+
+	if (StaticMesh != StaticMesh'Archipelago.APTokenMark')
+		return;
+	T = Texture'Archipelago.APTokenColor';
+	if (SpriteSkin == Texture'Archipelago.APLogoGrey')
+		T = Texture'Archipelago.APTokenGrey';
+	BaseSkins[0] = T;
+	MeshFade[0].Diffuse = T;
+	if (Blend >= 1)
+		Skins[0] = T;
+}
+
 function bool ShowItem(APTokenSprite S, APGameInfo.PreviewModel Item)
 {
 	if (Item.Model == None || !BindSkins(Item))
@@ -283,6 +303,7 @@ function bool ShowItem(APTokenSprite S, APGameInfo.PreviewModel Item)
 	Blend = 0;
 	YawAngle = 0;
 	SetStaticMesh(Item.Model);
+	SyncTokenSkin(Texture(S.Texture));
 	PositionModel(Item);
 	SetLocation(S.Location);
 	Enable('Tick');
@@ -353,17 +374,28 @@ event Tick(float DeltaTime)
 	YawAngle += DeltaTime * 16384;
 	if (YawAngle >= 65536)
 		YawAngle -= 65536;
-	// Thin paper can be one-sided. Turn the printed face toward the
-	// viewer and let it rock gently instead of disappearing mid-spin.
-	if (BankAngle != 0)
+	// Keep the mark readable as it turns. Start aligned with the fading sprite.
+	if (StaticMesh == StaticMesh'Archipelago.APTokenMark')
 	{
-		R = rotator(Logo.Location - PC.Pawn.Location);
-		R.Yaw += 49152 + int(3600 * Sin(YawAngle * 0.0000958738));
+		R = rotator(Logo.Location - PC.Pawn.Location - vect(0,0,1) * PC.Pawn.BaseEyeHeight);
+		R.Roll = -R.Pitch;
+		R.Pitch = 0;
+		R.Yaw += 49152 + int(9000 * A * Sin(YawAngle * 0.0000958738));
 	}
 	else
-		R.Yaw = int(YawAngle);
-	R.Pitch = Tilt;
-	R.Roll = BankAngle;
+	{
+		// Thin paper can be one-sided. Turn the printed face toward the
+		// viewer and let it rock gently instead of disappearing mid-spin.
+		if (BankAngle != 0)
+		{
+			R = rotator(Logo.Location - PC.Pawn.Location);
+			R.Yaw += 49152 + int(3600 * Sin(YawAngle * 0.0000958738));
+		}
+		else
+			R.Yaw = int(YawAngle);
+		R.Pitch = Tilt;
+		R.Roll = BankAngle;
+	}
 	SetRotation(R);
 	if (Location != Logo.Location)
 	{

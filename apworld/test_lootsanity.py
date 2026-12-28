@@ -375,15 +375,27 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             dict(location=other_id, player=2, item=1),  # Late response for another map.
         ]})
         expected = [f"PREVIEW {keys[0]} Inventory.MoneyInv", f"PREVIEW {keys[1]} Inventory.PistolWeapon",
+                    f"PREVIEW {keys[2]} APTOKEN",
                     f"PREVIEW {keys[4]} ERRAND:ReturnBook", f"PREVIEW {keys[5]} TRAP",
                     f"PREVIEW {keys[6]} OWNEDAMMO",
-                    f"PREVIEW {keys[7]} OWNEDAMMO", f"PREVIEW {keys[9]} WARP"]
+                    f"PREVIEW {keys[7]} OWNEDAMMO", f"PREVIEW {keys[8]} APTOKEN",
+                    f"PREVIEW {keys[9]} WARP", f"PREVIEW {keys[10]} APTOKEN",
+                    f"PREVIEW {keys[11]} APTOKEN"]
         self.assertEqual(lines, expected)
         lines.clear()
         ctx.missing_locations.remove(ids[0])
         await ctx.handle_game_line("PREVIEWMAP GREENBELT1")
         self.assertEqual(lines, expected[1:])
         self.assertEqual(len(messages), 1)
+
+    def test_foreign_preview_uses_slot_game_without_item_lookup(self):
+        ctx = Context.__new__(Context)
+        ctx.slot = 1
+        ctx.slot_info = {2: types.SimpleNamespace(game="Another Game"), 3: {"game": ""}}
+        ctx.item_names = types.SimpleNamespace(lookup_in_slot=lambda *_: self.fail("foreign item lookup"))
+        self.assertEqual(ctx._preview_grant(2, 999999), "APTOKEN")
+        for slot in (0, 3, 99):
+            self.assertEqual(ctx._preview_grant(slot, 999999), "")
 
     async def test_trap_disguise_preserves_delivery(self):
         ctx = Context.__new__(Context)
@@ -398,7 +410,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name=name):
                 ctx.send_game = AsyncMock()
                 self.assertEqual(ctx._preview_grant(1, i), "TRAP")
-                self.assertEqual(ctx._preview_grant(2, i), "")
+                self.assertEqual(ctx._preview_grant(2, i), "APTOKEN")
                 ctx.send_game.assert_not_awaited()
                 item = types.SimpleNamespace(item=i, flags=0b100)
                 await ctx.grant_item(item, i)

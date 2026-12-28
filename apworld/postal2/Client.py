@@ -680,8 +680,10 @@ def _build_context_class():
             if player != self.slot:
                 info = (getattr(self, "slot_info", None) or {}).get(player)
                 game = info.get("game") if isinstance(info, dict) else getattr(info, "game", None)
-                if game != GAME_NAME:
+                if not game:
                     return ""
+                if game != GAME_NAME:
+                    return "APTOKEN"
             try:
                 name = self.item_names.lookup_in_slot(item_id, player)
             except Exception:

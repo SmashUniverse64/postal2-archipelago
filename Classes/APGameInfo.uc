@@ -1601,6 +1601,29 @@ function RestoreSavedErrandChecks()
 	}
 }
 
+// Use the police gunfire investigation state without broadcasting a real
+// noise marker. Each officer gets the same one-time location, even out of earshot.
+function AlertWantedPolice(vector Where)
+{
+	local Police Officer;
+	local PoliceController Cop;
+
+	// SWAT and Military share controller logic but are not Police pawns.
+	foreach DynamicActors(class'Police', Officer)
+	{
+		if (Officer.bDeleteMe || Officer.Health <= 0 || Officer.bHidden
+			|| Officer.bSliderStasis || Officer.bIsKnockedOut || Officer.bIsDeathCrawling
+			|| Officer.bWantsToDeathCrawl || Officer.bMissingLegParts || ATFAgent(Officer) != None)
+			continue;
+		Cop = PoliceController(Officer.Controller);
+		if (Cop == None || Cop.bDeleteMe || Cop.Pawn != Officer || Cop.bStasis)
+			continue;
+		Cop.DangerPos = Where;
+		Cop.InterestPawn = None;
+		Cop.GotoStateSave('PrepRunToInvestigate');
+	}
+}
+
 function ApplyTrap(string TrapName)
 {
 	local P2Player P;
@@ -1649,6 +1672,8 @@ function ApplyTrap(string TrapName)
 			TheGameState.IncreaseCopRadioTime();
 			TheGameState.IncreaseCopRadioTime();
 		}
+		if (Dude != None && !Dude.bDeleteMe && Dude.Health > 0)
+			AlertWantedPolice(Dude.Location);
 		ShowAPMessage("The cops want you!");
 	}
 	else if (TrapName ~= "DropGun")
