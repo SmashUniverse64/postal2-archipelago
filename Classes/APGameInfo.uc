@@ -1421,7 +1421,6 @@ function bool FireHintFlares(P2Pawn Dude)
 	local string U;
 	local APHintFlareRocket R, Closest;
 	local APHintFlareSfx Active;
-	local rotator Up;
 
 	if (Dude == None)
 		return false;
@@ -1457,10 +1456,9 @@ function bool FireHintFlares(P2Pawn Dude)
 	Bursts = class'APHintFlareRocket'.default.BurstCount;
 	if (Spots.Length > 96)
 		Bursts = 1;
-	Up.Pitch = 16384;
 	for (i = 0; i < Spots.Length; i++)
 	{
-		R = Spawn(class'APHintFlareRocket',,, Spots[i], Up);
+		R = Spawn(class'APHintFlareRocket',,, Spots[i], rot(0,0,0));
 		if (R == None)
 			continue;
 		R.BurstCount = Bursts;
@@ -3082,11 +3080,32 @@ function GiveFiller(string ClassName, int Amount, int Index)
 			return;
 		GS.RecordFiller(Index);
 	}
-	if (ClassName ~= "OWNEDAMMO")
+	if (ClassName ~= "Inventory.KevlarInv")
+		GiveVest(class'KevlarInv', class'KevlarPickup'.default.ArmorAmount, "Kevlar");
+	else if (ClassName ~= "Inventory.BodyArmorInv")
+		GiveVest(class'BodyArmorInv', class'BodyArmorPickup'.default.ArmorAmount, "Body Armor");
+	else if (ClassName ~= "OWNEDAMMO")
 		GiveOwnedWeaponAmmo(Amount);
 	else
 		GiveAPItem(ClassName, Amount);
 	PlayAPSound(true);
+}
+
+// Apply the pickup cap directly so a lighter vest never downgrades armor.
+function GiveVest(class<KevlarInv> Vest, float Protection, string LabelText)
+{
+	local P2Player P;
+	local P2Pawn Dude;
+
+	P = GetPlayer();
+	if (P == None)
+		return;
+	Dude = P2Pawn(P.Pawn);
+	if (Dude == None)
+		return;
+	Dude.AddArmor(Protection, Texture(Vest.default.Icon), Vest, Protection);
+	ShowAPMessage("Received "$LabelText);
+	SendGranted(string(Vest));
 }
 
 function GiveOwnedWeaponAmmo(int Amount)
@@ -5789,7 +5808,6 @@ function StripLockedStartingItems(P2Pawn Dude)
 	StripIfLocked(Dude, "Inventory.CitationInv");
 	StripIfLocked(Dude, "Inventory.GiftInv");
 	StripIfLocked(Dude, "Inventory.CopClothesInv");
-	StripIfLocked(Dude, "Inventory.RadarInv");
 	StripIfLocked(Dude, "Inventory.PaycheckInv");
 	if (ShuffleWeaponsOn())
 		StripUnreceivedWeapons(Dude);
@@ -10180,6 +10198,39 @@ function SetVendorHint(string U, int Flags, int Price, string N)
 	bVendorDirty = true;
 }
 
+// The vanilla initializer runs once. Always start from the original offers,
+// since the previous refresh may have filtered out a newly unlocked weapon.
+function AppendVendorOffers(P2EVendingMachineTrigger V, out array<P2EVendingMachineTrigger.Item> Offers)
+{
+	local int i;
+
+	for (i = 0; i < Offers.Length; i++)
+		V.ItemList[V.ItemList.Length] = Offers[i];
+}
+
+function BuildVendorStock(P2EVendingMachineTrigger V)
+{
+	if (V.IsA('xATFRUSVendingMachine'))
+	{
+		V.ItemList.Length = 0;
+		AppendVendorOffers(V, V.MondayItemList);
+		AppendVendorOffers(V, V.TuesdayItemList);
+		AppendVendorOffers(V, V.WednesdayItemList);
+		AppendVendorOffers(V, V.ThursdayItemList);
+		AppendVendorOffers(V, V.FridayItemList);
+		V.bInitializedItemList = true;
+	}
+	else if (V.IsA('ATFRUSVendingMachine'))
+		V.ItemList = V.default.ItemList;
+	else
+		V.InitializeDayItemList();
+
+	StripVendorAPItems(V);
+	FilterLockedVendorWeapons(V);
+	EnsureVendorItemDisplay(V);
+	V.UpdateItemQuantities();
+}
+
 function FilterLockedVendorWeapons(P2EVendingMachineTrigger V)
 {
 	local int i;
@@ -10202,10 +10253,10 @@ function FilterLockedVendorWeapons(P2EVendingMachineTrigger V)
 		if (ClassIsChildOf(PC, class'P2WeaponPickup') || ClassIsChildOf(PC, class'WeaponPickup'))
 		{
 			IC = PC.default.InventoryType;
-			if (IsWeaponAllowed(IC))
+			// Grenades are sold as a weapon pickup, but also feed the launcher.
+			if (IC == class'GrenadeWeapon' && IsUnlocked("EDStuff.GrenadeLauncherWeapon"))
 				continue;
-			AC = WeaponAmmoClass(IC);
-			if (AC != None && UnlockedWeaponUsesAmmo(AC))
+			if (IC != None && IsUnlocked(string(IC)))
 				continue;
 			V.ItemList.Remove(i, 1);
 			continue;
@@ -10261,7 +10312,7 @@ function P2EVendingMachineTrigger.Item MakeVendorHintFlareItem()
 	Shop.ItemPickupName = "Archipelago.APHintFlarePickup";
 	Shop.ItemName = "Hint Flare";
 	Shop.ItemDescription = "Fires a flare rocket from every AP token on this map. $30.";
-	Shop.ItemIcon = Texture'Archipelago.APHintFlare';
+	Shop.ItemIcon = Texture'Archipelago.APHintFlareIcon';
 	Buy.ItemPrice = 30;
 	Buy.ItemAmount = 1;
 	Buy.PriceIncreasePerDay = 0;
@@ -10312,6 +10363,8 @@ function EnsureVendorItemDisplay(P2EVendingMachineTrigger V)
 		if (V.ItemList[i].ItemName == "" && PC != None && PC.default.InventoryType != None
 			&& PC.default.InventoryType.default.ItemName != "")
 			V.ItemList[i].ItemName = PC.default.InventoryType.default.ItemName;
+		if (V.ItemList[i].ItemIcon == None && V.ItemList[i].ItemIconName != "")
+			V.ItemList[i].ItemIcon = Texture(DynamicLoadObject(V.ItemList[i].ItemIconName, class'Texture'));
 		if (V.ItemList[i].ItemIcon == None && PC != None && PC.default.InventoryType != None)
 			V.ItemList[i].ItemIcon = Texture(PC.default.InventoryType.default.Texture);
 	}
@@ -10384,6 +10437,22 @@ function RefreshVendorAPNames(P2EVendingMachineTrigger V)
 	}
 }
 
+// The interaction stores the selected row and scroll bounds by index.
+// Wait for it to close before inserting offers or removing purchased checks.
+function bool VendorMenuOpen()
+{
+	local P2Player P;
+	local int i;
+
+	P = GetPlayer();
+	if (P == None || P.Player == None)
+		return false;
+	for (i = 0; i < P.Player.LocalInteractions.Length; i++)
+		if (P2EVendingMachineInteraction(P.Player.LocalInteractions[i]) != None)
+			return true;
+	return false;
+}
+
 function InjectVendorAPItems()
 {
 	local P2EVendingMachineTrigger V;
@@ -10395,9 +10464,7 @@ function InjectVendorAPItems()
 	K = MapKey();
 	WantWater = PissRealismEnabled();
 	WantVendorStuff = IsVendorMap(K);
-	if (!WantWater && !WantVendorStuff)
-		return;
-	if (!bVendorDirty && LastVendorMap ~= K)
+	if ((!bVendorDirty && LastVendorMap ~= K) || VendorMenuOpen())
 		return;
 	LastVendorMap = K;
 	Cap = VendorCap(K);
@@ -10405,10 +10472,9 @@ function InjectVendorAPItems()
 	{
 		if (V == None)
 			continue;
-		V.InitializeDayItemList();
-		EnsureVendorItemDisplay(V);
-		FilterLockedVendorWeapons(V);
-		StripVendorAPItems(V);
+		if (!WantWater && !WantVendorStuff && !V.IsA('xATFRUSVendingMachine') && !V.IsA('ATFRUSVendingMachine'))
+			continue;
+		BuildVendorStock(V);
 		if (WantVendorStuff)
 		{
 			S = NamedActorSlot(V, class'P2EVendingMachineTrigger', Cap);
@@ -10731,7 +10797,8 @@ function bool TryGiveAPItem(string ClassName, int Amount, bool bQuiet)
 		return false;
 	}
 
-	if (Amount > 0)
+	// CreateInventoryByClass supplies the first radar pickup charge.
+	if (Amount > 0 && (bAlreadyHad || RadarInv(Inv) == None))
 	{
 		if (P2PowerupInv(Inv) != None)
 			P2PowerupInv(Inv).AddAmount(Amount);

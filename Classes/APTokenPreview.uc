@@ -92,6 +92,7 @@ static function class<Pickup> PickupFor(string Grant)
 		case "EDSTUFF.MP5WEAPON": return class'EDStuff.MP5Weapon'.default.PickupClass;
 		case "EDSTUFF.SHEARSWEAPON": return class'EDStuff.ShearsWeapon'.default.PickupClass;
 		case "INVENTORY.BATONWEAPON": return class'Inventory.BatonWeapon'.default.PickupClass;
+		case "INVENTORY.KEVLARINV": return class'Inventory.KevlarInv'.default.PickupClass;
 		case "INVENTORY.BODYARMORINV": return class'Inventory.BodyArmorInv'.default.PickupClass;
 		case "INVENTORY.BOXLAUNCHERWEAPON": return class'Inventory.BoxLauncherWeapon'.default.PickupClass;
 		case "INVENTORY.CATNIPINV": return class'Inventory.CatnipInv'.default.PickupClass;

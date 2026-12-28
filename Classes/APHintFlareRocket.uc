@@ -17,15 +17,9 @@ const FLY_SPEED = 2400.0;
 
 function PostBeginPlay()
 {
-	local rotator R;
-
 	Super.PostBeginPlay();
 	SetCollision(false, false, false);
 	bCollideWorld = false;
-	R.Pitch = 16384;
-	R.Yaw = 0;
-	R.Roll = 0;
-	SetRotation(R);
 }
 
 // Only the rocket closest to the player supplies sound for the whole volley.
@@ -98,9 +92,10 @@ defaultproperties
 	bBlockNonZeroExtentTraces=false
 	RemoteRole=ROLE_None
 	DrawType=DT_StaticMesh
-	StaticMesh=StaticMesh'stuff.stuff1.launcherrocket'
-	// Larger than a fired launcher rocket (scale 1) so the trail reads across a map.
-	DrawScale=2.0
+	StaticMesh=StaticMesh'Archipelago.APHintFlare'
+	Skins(0)=Texture'Archipelago.APHintFlareSkin'
+	// Keep the silhouette readable above distant rooftops.
+	DrawScale=5.0
 	AmbientGlow=255
 	CullDistance=0
 	CollisionRadius=1

@@ -329,6 +329,26 @@ class ErrandSyncTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_radar_and_armor_are_consumable_filler(self):
+        ctx = Context.__new__(Context)
+        ctx.send_game = AsyncMock()
+        items = {item["name"]: item for item in data.ITEMS}
+        weights = dict(data.FILLER_WEIGHTS)
+        self.assertEqual(items["SiC Armor"]["count"], 0)
+        self.assertNotIn("SiC Armor", weights)
+        self.assertGreater(weights["Kevlar"], weights["Body Armor"])
+        self.assertGreater(items["Kevlar"]["count"], items["Body Armor"]["count"])
+        for name, cls, amount in (("Bass Sniffer", "RadarInv", 60),
+                                  ("Kevlar", "KevlarInv", 0),
+                                  ("Body Armor", "BodyArmorInv", 0)):
+            self.assertEqual(items[name]["classification"], "filler")
+            self.assertGreater(weights[name], 0)
+            ctx.item_names = types.SimpleNamespace(lookup_in_game=lambda i: name)
+            for resync in (False, True):
+                ctx.send_game.reset_mock()
+                await ctx.grant_item(types.SimpleNamespace(item=1, flags=0), 7, resync=resync)
+                ctx.send_game.assert_awaited_once_with(f"FILLER Inventory.{cls} {amount} 7")
+
     async def test_preview_scout_and_multiworld_filter(self):
         ctx = Context.__new__(Context)
         ctx.slot = 1

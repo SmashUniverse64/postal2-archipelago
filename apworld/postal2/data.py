@@ -466,7 +466,7 @@ ITEMS = [
 ] + [
     {"name": "Tora Bora Access", "count": 0, "classification": "progression", "grant": "AREA:ToraBora"},
     {"name": "Cop Uniform", "count": 1, "classification": "progression", "grant": "Inventory.CopClothesInv"},
-    {"name": "Bass Sniffer", "count": 1, "classification": "useful", "grant": "Inventory.RadarInv"},
+    {"name": "Bass Sniffer", "count": 1, "classification": "filler", "grant": "Inventory.RadarInv:60"},
     {"name": "Piranha Plug-in", "count": 1, "classification": "useful", "grant": "Inventory.GunRadarPlugInv"},
     {"name": "Largemouth Plug-in", "count": 1, "classification": "useful", "grant": "Inventory.CopRadarPlugInv"},
     {"name": "Chompy Cartridge", "count": 1, "classification": "useful", "grant": "Inventory.RadarTargetInv"},
@@ -499,8 +499,9 @@ ITEMS = [
     {"name": "Baton", "count": 1, "classification": "useful", "grant": "Inventory.BatonWeapon"},
     {"name": "Baseball Bat", "count": 1, "classification": "useful", "grant": "AWPStuff.BaseballBatWeapon"},
     {"name": "Hedge Clippers", "count": 1, "classification": "useful", "grant": "EDStuff.ShearsWeapon"},
-    {"name": "SiC Armor", "count": 1, "classification": "useful", "grant": "Inventory.BodyArmorInv"},
-    {"name": "Body Armor", "count": 2, "classification": "useful", "grant": "Inventory.BodyArmorInv"},
+    # Legacy duplicate of Body Armor. Preserve its ID for old seeds.
+    {"name": "SiC Armor", "count": 0, "classification": "filler", "grant": "Inventory.BodyArmorInv"},
+    {"name": "Body Armor", "count": 1, "classification": "filler", "grant": "Inventory.BodyArmorInv"},
     {"name": "Health Pipe", "count": 10, "classification": "filler", "grant": "Inventory.CrackInv:1"},
     {"name": "Donut", "count": 8, "classification": "filler", "grant": "Inventory.DonutInv:1"},
     {"name": "Pizza", "count": 8, "classification": "filler", "grant": "Inventory.PizzaInv:1"},
@@ -534,6 +535,7 @@ ITEMS = [
     {"name": "Krotchy Grenade", "count": 1, "classification": "useful", "grant": "Inventory.MrDKNadeWeapon"},
     {"name": "Box Launcher", "count": 1, "classification": "useful", "grant": "Inventory.BoxLauncherWeapon"},
     {"name": "Cat Launcher", "count": 1, "classification": "useful", "grant": "AWPStuff.CatLauncherWeapon"},
+    {"name": "Kevlar", "count": 3, "classification": "filler", "grant": "Inventory.KevlarInv"},
 ]
 
 ERRAND_UNIQUES = [
@@ -687,11 +689,7 @@ def coerce_trap_selection(value):
     return {str(name) for name in value}
 
 
-FILLER_NAMES = {
-    "$5", "$20", "$100", "Medkit", "Spare Ammo", "Catnip",
-    "Health Pipe", "Donut", "Pizza", "Fast Food",
-    "Weapon Repair Kit", "Hint Flare", "Water Bottle",
-}
+FILLER_NAMES = {item["name"] for item in ITEMS if item["classification"] == "filler"}
 
 # Extra filler (token leftovers, trap replacements) is weighted, not all $20.
 FILLER_WEIGHTS = (
@@ -708,6 +706,9 @@ FILLER_WEIGHTS = (
     ("Weapon Repair Kit", 2),
     ("Hint Flare", 3),
     ("Water Bottle", 2),
+    ("Bass Sniffer", 1),
+    ("Kevlar", 3),
+    ("Body Armor", 1),
 )
 
 

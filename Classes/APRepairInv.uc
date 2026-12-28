@@ -26,7 +26,7 @@ defaultproperties
 	GroupOffset=95
 	PowerupName="Weapon Repair Kit"
 	PowerupDesc="Restores the melee weapon you're holding to full durability."
-	bCanThrow=false
+	bCanThrow=true
 	bCannotBeStolen=true
 	MaxAmount=20
 	Amount=0
