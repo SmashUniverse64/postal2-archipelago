@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 APWORLD_DIR = ROOT / "apworld"
 SYSTEM = ROOT.parent / "System"
 INT_SRC = ROOT / "Archipelago.int"
+PETITION_NOTICE = ROOT / "Textures" / "APPetitionInk-OFL.txt"
 PREVIEW = ROOT / "workshop" / "preview.png"
 MANIFEST = APWORLD_DIR / "postal2" / "archipelago.json"
 
@@ -42,11 +43,13 @@ def main() -> None:
     shutil.copy2(APWORLD_DIR / "postal2.yaml", dist / "postal2.yaml")
     shutil.copy2(u_src, dist / "Archipelago.u")
     shutil.copy2(INT_SRC, dist / "Archipelago.int")
+    shutil.copy2(PETITION_NOTICE, dist)
 
     staging = ROOT / "workshop" / "staging"
     staging.mkdir(parents=True, exist_ok=True)
     shutil.copy2(u_src, staging / "Archipelago.u")
     shutil.copy2(INT_SRC, staging / "Archipelago.int")
+    shutil.copy2(PETITION_NOTICE, staging)
     shutil.copy2(PREVIEW, staging / "preview.png")
 
     print(f"GitHub Release files: {dist}")

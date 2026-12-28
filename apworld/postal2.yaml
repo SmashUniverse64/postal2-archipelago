@@ -21,6 +21,7 @@ Postal 2:
   vending_sanity: true
   vending_slots: 3
   max_tokens: 12
+  lootsanity: false  # every eligible loot pile on its hunt day, ignores max_tokens value. WARNING: nearly 3000 checks
   crackola_sanity: true
   atm_sanity: true
   token_glow: true

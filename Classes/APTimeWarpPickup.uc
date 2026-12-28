@@ -1,9 +1,11 @@
 ///////////////////////////////////////////////////////////////////////////////
-// Thrown Time Warp. Looks like a colored AP token. After a short wait a
-// Christmas-tree-style light shaft appears; pick it up to warp. If you wait
-// too long the light dies and the warp cancels.
+// Thrown TW-2003 clock radio. Pick it up while the shaft of light is
+// visible to warp. When the light fades, the warp is canceled.
 ///////////////////////////////////////////////////////////////////////////////
 class APTimeWarpPickup extends P2PowerupPickup;
+
+#exec Texture Import File=Textures\APWarpRadioSkin.tga Name=APWarpRadioSkin Mips=On DXT=1
+#exec NEW StaticMesh File=Models\APWarpRadio.ase Name=APWarpRadio
 
 var int WarpDay;
 var string WarpURL;
@@ -21,7 +23,7 @@ const GLOW_LIFE = 10.0;
 function InitDroppedPickupFor(Inventory Inv)
 {
 	local APTimeWarpInv Warp;
-	local Texture Logo;
+	local rotator Facing;
 
 	Super.InitDroppedPickupFor(Inv);
 	Warp = APTimeWarpInv(Inv);
@@ -40,19 +42,15 @@ function InitDroppedPickupFor(Inventory Inv)
 	LightType = LT_None;
 	bDynamicLight = false;
 	bCorona = false;
-	SetStaticMesh(None);
-	SetDrawType(DT_Sprite);
-	Logo = Texture'Archipelago.APLogo';
-	if (Logo != None)
+	// The dial faces local -Y. Keep it upright and facing the thrower.
+	if (Instigator != None)
 	{
-		Logo.bAlphaTexture = true;
-		Logo.bMasked = true;
+		Facing = Instigator.GetViewRotation();
+		Facing.Pitch = 0;
+		Facing.Roll = 0;
+		Facing.Yaw -= 16384;
+		SetRotation(Facing);
 	}
-	Texture = Logo;
-	Style = STY_Masked;
-	bUnlit = true;
-	AmbientGlow = 255;
-	SetDrawScale(0.20);
 	Enable('Tick');
 }
 
@@ -133,10 +131,12 @@ defaultproperties
 {
 	InventoryType=class'Archipelago.APTimeWarpInv'
 	PickupMessage="You picked up Time Warp."
-	DrawType=DT_Sprite
-	Texture=Texture'Archipelago.APLogo'
-	Style=STY_Masked
-	DrawScale=0.20
+	DrawType=DT_StaticMesh
+	StaticMesh=StaticMesh'Archipelago.APWarpRadio'
+	Skins(0)=Texture'Archipelago.APWarpRadioSkin'
+	DrawScale=1.2
+	// Feet are 7.5 units below the origin. Keep the original grab cylinder.
+	PrePivot=(Z=27.0)
 	CollisionRadius=40
 	CollisionHeight=36
 	bAllowMovement=true

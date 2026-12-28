@@ -5,7 +5,8 @@
 // check still on it is filler or a trap. Token Glow off turns the light off.
 //
 // Ghetto (SUBURBS-2) is a huge open BSP. Twelve dynamic lights at once overflow
-// D3D in FBspProjectorDrawList. Other maps keep every glow as a world light.
+// D3D in FBspProjectorDrawList. Lootsanity shares six projections on every
+// map via APLootManager. The original rules below apply to ordinary seeds.
 // On Ghetto, lights in the camera cone (with hysteresis) project onto BSP.
 ///////////////////////////////////////////////////////////////////////////////
 class APCheckGlow extends Light;
@@ -15,6 +16,7 @@ var float Hue;
 var float HueWait;
 var float ProjectWait;
 var bool bMachine;
+var bool bSelected; // Set by APLootManager only.
 var bool bGrey;
 var float PulseT;
 var sound PingSound;
@@ -131,6 +133,8 @@ function bool ShouldProjectLight()
 	G = APGameInfo(Level.Game);
 	if (G == None || !G.TokenGlowEnabled())
 		return false;
+	if (G.LootSanityEnabled())
+		return bSelected;
 	if (!(G.MapKey() ~= "SUBURBS-2"))
 		return true;
 
@@ -183,7 +187,7 @@ function ApplyLightMode()
 	local APGameInfo G;
 
 	G = APGameInfo(Level.Game);
-	if (G == None || !G.TokenGlowEnabled())
+	if (G == None || !G.TokenGlowEnabled() || (G.LootSanityEnabled() && !bSelected))
 	{
 		LightType = LT_None;
 		bDynamicLight = false;
@@ -320,6 +324,8 @@ function Destroyed()
 {
 	local Pickup Item;
 
+	if (APLootManager(Owner) != None)
+		APLootManager(Owner).ForgetLight(self);
 	Item = Pickup(Target);
 	if (Item != None && !Item.bDeleteMe)
 	{

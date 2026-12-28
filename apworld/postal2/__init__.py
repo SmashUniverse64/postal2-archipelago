@@ -28,6 +28,7 @@ from .data import (
     choose_day_order,
     normalize_day_order,
     errand_item_flow_ok,
+    required_check_errand,
     requires_cop_uniform,
     choose_map_days,
     choose_vending_counts,
@@ -95,8 +96,7 @@ class Postal2World(World):
         self.scrounge_chosen = choose_scrounge(
             self.random,
             max_tokens=int(self.options.max_tokens.value),
-            # Lootsanity is parked. See options.Lootsanity.
-            lootsanity=False,
+            lootsanity=bool(self.options.lootsanity.value),
             hunt_days=self.map_days,
         )
         self.scrounge_uniques = {e["unique"] for e in self.scrounge_chosen}
@@ -241,12 +241,17 @@ class Postal2World(World):
             return state.has("Cop Uniform", p)
 
         for loc in active:
-            if not requires_cop_uniform(loc["name"]):
-                continue
-            add_rule(
-                self.multiworld.get_location(self._placed_name(loc), player),
-                _has_cop_uniform,
-            )
+            required = required_check_errand(loc["unique"])
+            if required:
+                location = self.multiworld.get_location(self._placed_name(loc), player)
+                add_rule(location, lambda state, need=required: state.has(need, player))
+                # Avoid locking the player's own errand behind its cutscene.
+                add_item_rule(location, lambda item, need=required: item.player != player or item.name != need)
+            if requires_cop_uniform(loc["name"]):
+                add_rule(
+                    self.multiworld.get_location(self._placed_name(loc), player),
+                    _has_cop_uniform,
+                )
 
     def _placed_name(self, loc: dict) -> str:
         """Token checks include the seed's hunt weekday. Other checks do not."""
@@ -353,9 +358,7 @@ class Postal2World(World):
             "vending_slots": int(self.options.vending_slots.value),
             "vending_counts": dict(getattr(self, "vending_counts", {})),
             "max_tokens": int(self.options.max_tokens.value),
-            # Kept so the client still sends OPTION LOOTSANITY 0. An older
-            # seed that already stored true still enables the parked path.
-            "lootsanity": False,
+            "lootsanity": bool(self.options.lootsanity.value),
             "crackola_sanity": bool(self.options.crackola_sanity.value),
             "atm_sanity": bool(self.options.atm_sanity.value),
             "scrounge": [e["unique"] for e in getattr(self, "scrounge_chosen", [])],

@@ -9,6 +9,38 @@ var Pickup Target;
 var sound PingSound;
 var float PingInterval;
 var float PingWait;
+var bool bLit;
+var APTokenPreview Preview;
+var string CheckID;
+var int PreviewIndex;
+var int LastRevision;
+var float PreviewWait;
+
+function SetCheckID(string U)
+{
+	if (CheckID == U)
+		return;
+	if (Preview != None)
+		Preview.ReleaseLogo();
+	CheckID = U;
+	LastRevision = -1;
+}
+
+function SetLogo(Texture T)
+{
+	if (Preview != None && Texture != T)
+		Preview.SyncTokenSkin(T);
+	Texture = T;
+	if (Preview == None)
+		bHidden = false;
+}
+
+function Destroyed()
+{
+	if (Preview != None)
+		Preview.ReleaseLogo();
+	Super.Destroyed();
+}
 
 function AttachToPickup(Pickup Item)
 {
@@ -17,6 +49,12 @@ function AttachToPickup(Pickup Item)
 	if (Item != None)
 		SetLocation(Item.Location + vect(0,0,12));
 	SetBase(Item);
+	if (APGameInfo(Level.Game) != None && APGameInfo(Level.Game).LootSanityEnabled())
+	{
+		CullDistance = 7000;
+		// APLootManager owns lifetime checks and the nearest heartbeat.
+		Disable('Tick');
+	}
 }
 
 function Tick(float DeltaTime)
@@ -24,7 +62,7 @@ function Tick(float DeltaTime)
 	local APGameInfo G;
 	local P2Player P;
 	local Pawn Dude;
-	local float Dist, Prox, Vol, Intv, R, Best;
+	local float Dist, R, Best;
 
 	if (Target == None || Target.bDeleteMe)
 	{
@@ -38,11 +76,6 @@ function Tick(float DeltaTime)
 		return;
 
 	G = APGameInfo(Level.Game);
-	if (G != None && !G.TokenBeepEnabled())
-		return;
-	if (PingSound == None)
-		return;
-
 	if (P2GameInfoSingle(Level.Game) != None)
 		P = P2GameInfoSingle(Level.Game).GetPlayer();
 	if (P != None)
@@ -54,7 +87,13 @@ function Tick(float DeltaTime)
 	if (R < 1)
 		R = 3000;
 	Dist = VSize(Location - Dude.Location);
-	if (Dist >= R)
+	PreviewWait -= DeltaTime;
+	if (PreviewWait <= 0 && G != None)
+	{
+		PreviewWait = 0.10;
+		G.TryTokenPreview(self, Dude, Dist);
+	}
+	if (PingSound == None || (G != None && !G.TokenBeepEnabled()) || Dist >= R)
 		return;
 	if (G != None)
 	{
@@ -63,6 +102,16 @@ function Tick(float DeltaTime)
 			return;
 	}
 
+	PingAtDistance(DeltaTime, Dist);
+}
+
+function PingAtDistance(float DeltaTime, float Dist)
+{
+	local float Prox, Vol, Intv, R;
+
+	R = TransientSoundRadius;
+	if (R < 1)
+		R = 3000;
 	Prox = 1.0 - Dist / R;
 	if (Prox < 0)
 		Prox = 0;

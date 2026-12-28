@@ -1,4 +1,4 @@
-"""Auto-generated scrounge catalog. Re-run scan_pickups.py after map edits."""
+"""Stable pickup IDs and map positions. Verify with apworld/scan_pickups.py."""
 
 SCROUNGE_CATALOG = [
   {
@@ -708,9 +708,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Donut",
     "map": "GREENBELT1",
     "cls": "DonutPickup",
-    "x": -238.0,
-    "y": -1226.0,
-    "z": 0.0
+    "x": 51.0,
+    "y": -238.0,
+    "z": -1226.0
   },
   {
     "unique": "SC_GREENBELT1_DustersPickup_01",
@@ -1383,9 +1383,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Medkit 12",
     "map": "GREENBELT1",
     "cls": "MedKitPickup",
-    "x": -210.0,
-    "y": -1225.0,
-    "z": 0.0
+    "x": 65.0,
+    "y": -210.0,
+    "z": -1225.0
   },
   {
     "unique": "SC_GREENBELT1_MedKitPickup_13",
@@ -1590,9 +1590,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Cash 7",
     "map": "GREENBELT1",
     "cls": "MoneyPickup",
-    "x": -2514.0,
-    "y": -1069.7,
-    "z": 0.0
+    "x": -71.0,
+    "y": -2514.0,
+    "z": -1069.7
   },
   {
     "unique": "SC_GREENBELT1_MoneyPickup_08",
@@ -2634,9 +2634,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Newspaper",
     "map": "GREENBELT1",
     "cls": "NewspaperPickup",
-    "x": -248.0,
-    "y": -1225.0,
-    "z": 0.0
+    "x": 46.0,
+    "y": -248.0,
+    "z": -1225.0
   },
   {
     "unique": "SC_GREENBELT1_PistolAmmoPickup_01",
@@ -2715,9 +2715,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Pistol 1",
     "map": "GREENBELT1",
     "cls": "PistolPickup",
-    "x": -3071.0,
-    "y": -1171.0,
-    "z": 0.0
+    "x": -69.0,
+    "y": -3071.0,
+    "z": -1171.0
   },
   {
     "unique": "SC_GREENBELT1_PistolPickup_02",
@@ -2850,9 +2850,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt - Bass Sniffer 2",
     "map": "GREENBELT1",
     "cls": "RadarPickup",
-    "x": -3215.0,
-    "y": -1202.0,
-    "z": 0.0
+    "x": -73.0,
+    "y": -3215.0,
+    "z": -1202.0
   },
   {
     "unique": "SC_GREENBELT1_RadarPickup_03",
@@ -3075,9 +3075,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt 2 - Axe",
     "map": "GREENBELT2",
     "cls": "AxePickup",
-    "x": 3144.0,
-    "y": -1185.8,
-    "z": 0.0
+    "x": 16.0,
+    "y": 3144.0,
+    "z": -1185.8
   },
   {
     "unique": "SC_GREENBELT2_BaliPickup_01",
@@ -3102,18 +3102,18 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt 2 - Baseball Bat 1",
     "map": "GREENBELT2",
     "cls": "BaseballBatPickup",
-    "x": 6203.8,
-    "y": -225.5,
-    "z": -1021.3
+    "x": 9012.4,
+    "y": 6985.5,
+    "z": -1241.0
   },
   {
     "unique": "SC_GREENBELT2_BaseballBatPickup_02",
     "name": "Greenbelt 2 - Baseball Bat 2",
     "map": "GREENBELT2",
     "cls": "BaseballBatPickup",
-    "x": 9012.4,
-    "y": 6985.5,
-    "z": -1241.0
+    "x": 6203.8,
+    "y": -225.5,
+    "z": -1021.3
   },
   {
     "unique": "SC_GREENBELT2_BodyArmorPickup_01",
@@ -3669,9 +3669,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt 2 - Medkit 6",
     "map": "GREENBELT2",
     "cls": "MedKitPickup",
-    "x": 1056.0,
-    "y": -1311.0,
-    "z": 0.0
+    "x": -24.0,
+    "y": 1056.0,
+    "z": -1311.0
   },
   {
     "unique": "SC_GREENBELT2_MedKitPickup_07",
@@ -4002,9 +4002,9 @@ SCROUNGE_CATALOG = [
     "name": "Greenbelt 2 - Sledgehammer 2",
     "map": "GREENBELT2",
     "cls": "SledgePickup",
-    "x": 3143.9,
-    "y": -1186.8,
-    "z": 0.0
+    "x": -8.0,
+    "y": 3143.9,
+    "z": -1186.8
   },
   {
     "unique": "SC_ESTATES_AxePickup_01",
@@ -4101,27 +4101,27 @@ SCROUNGE_CATALOG = [
     "name": "Estates - CrackCola 1",
     "map": "ESTATES",
     "cls": "CrackColaPickup",
-    "x": -5763.0,
-    "y": -514.0,
-    "z": 0.0
+    "x": 1931.0,
+    "y": -5763.0,
+    "z": -514.0
   },
   {
     "unique": "SC_ESTATES_CrackColaPickup_02",
     "name": "Estates - CrackCola 2",
     "map": "ESTATES",
     "cls": "CrackColaPickup",
-    "x": -5754.0,
-    "y": -514.0,
-    "z": 0.0
+    "x": 1945.0,
+    "y": -5754.0,
+    "z": -514.0
   },
   {
     "unique": "SC_ESTATES_CrackColaPickup_03",
     "name": "Estates - CrackCola 3",
     "map": "ESTATES",
     "cls": "CrackColaPickup",
-    "x": -5747.0,
-    "y": -512.9,
-    "z": 0.0
+    "x": 1928.0,
+    "y": -5747.0,
+    "z": -512.9
   },
   {
     "unique": "SC_ESTATES_CrackPickup_01",
@@ -6486,9 +6486,9 @@ SCROUNGE_CATALOG = [
     "name": "Trainyard Area - Health Pipe 1",
     "map": "HIGHLANDS",
     "cls": "CrackPickup",
-    "x": -11403.3,
-    "y": -989.1,
-    "z": 0.0
+    "x": 27.6,
+    "y": -11403.3,
+    "z": -989.1
   },
   {
     "unique": "SC_HIGHLANDS_CrackPickup_02",
@@ -6774,9 +6774,9 @@ SCROUNGE_CATALOG = [
     "name": "Trainyard Area - GaryHead",
     "map": "HIGHLANDS",
     "cls": "GaryHeadPickup",
-    "x": -6972.0,
-    "y": -654.0,
-    "z": 0.0
+    "x": 4552.0,
+    "y": -6972.0,
+    "z": -654.0
   },
   {
     "unique": "SC_HIGHLANDS_GasCanPickup_01",
@@ -7503,9 +7503,9 @@ SCROUNGE_CATALOG = [
     "name": "Trainyard Area - Pistol 1",
     "map": "HIGHLANDS",
     "cls": "PistolPickup",
-    "x": -5541.4,
-    "y": -1011.7,
-    "z": 0.0
+    "x": -44.0,
+    "y": -5541.4,
+    "z": -1011.7
   },
   {
     "unique": "SC_HIGHLANDS_PistolPickup_02",
@@ -7629,9 +7629,9 @@ SCROUNGE_CATALOG = [
     "name": "Trainyard Area - Shotgun 1",
     "map": "HIGHLANDS",
     "cls": "ShotGunPickup",
-    "x": -5526.3,
-    "y": -969.7,
-    "z": 0.0
+    "x": -40.0,
+    "y": -5526.3,
+    "z": -969.7
   },
   {
     "unique": "SC_HIGHLANDS_ShotGunPickup_02",
@@ -11490,18 +11490,18 @@ SCROUNGE_CATALOG = [
     "name": "Sewer - Medkit 5",
     "map": "UNDERHUB",
     "cls": "MedKitPickup",
-    "x": -2234.3,
-    "y": -398.0,
-    "z": 0.0
+    "x": 4555.5,
+    "y": -2234.3,
+    "z": -398.0
   },
   {
     "unique": "SC_UNDERHUB_MedKitPickup_06",
     "name": "Sewer - Medkit 6",
     "map": "UNDERHUB",
     "cls": "MedKitPickup",
-    "x": -2202.3,
-    "y": -398.0,
-    "z": 0.0
+    "x": 4552.5,
+    "y": -2202.3,
+    "z": -398.0
   },
   {
     "unique": "SC_UNDERHUB_MedKitPickup_07",
@@ -12156,9 +12156,9 @@ SCROUNGE_CATALOG = [
     "name": "Tora Bora - GaryHead",
     "map": "TORABORA",
     "cls": "GaryHeadPickup",
-    "x": 3227.0,
-    "y": 340.0,
-    "z": 0.0
+    "x": 1925.0,
+    "y": 3227.0,
+    "z": 340.0
   },
   {
     "unique": "SC_TORABORA_GasCanPickup_01",
@@ -12417,9 +12417,9 @@ SCROUNGE_CATALOG = [
     "name": "Tora Bora - Medkit 1",
     "map": "TORABORA",
     "cls": "MedKitPickup",
-    "x": -19328.0,
-    "y": -1910.0,
-    "z": 0.0
+    "x": -54.0,
+    "y": -19328.0,
+    "z": -1910.0
   },
   {
     "unique": "SC_TORABORA_MedKitPickup_02",
@@ -17106,9 +17106,9 @@ SCROUNGE_CATALOG = [
     "name": "Forest - GaryHead",
     "map": "FOREST",
     "cls": "GaryHeadPickup",
-    "x": 3294.9,
-    "y": 264.4,
-    "z": 0.0
+    "x": 7692.6,
+    "y": 3294.9,
+    "z": 264.4
   },
   {
     "unique": "SC_FOREST_GrenadeLauncherPickup_01",
@@ -17511,9 +17511,9 @@ SCROUNGE_CATALOG = [
     "name": "Brewery - CrackCola",
     "map": "BREWERY",
     "cls": "CrackColaPickup",
-    "x": -1819.3,
-    "y": -204.0,
-    "z": 0.0
+    "x": -3342.2,
+    "y": -1819.3,
+    "z": -204.0
   },
   {
     "unique": "SC_BREWERY_CrackPickup_01",
@@ -19554,9 +19554,9 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - Catnip 3",
     "map": "SUBURBS-2",
     "cls": "CatnipPickup",
-    "x": -5263.0,
-    "y": -5122.0,
-    "z": 0.0
+    "x": -27.0,
+    "y": -5263.0,
+    "z": -5122.0
   },
   {
     "unique": "SC_SUBURBS-2_CatnipPickup_04",
@@ -19608,9 +19608,9 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - Health Pipe 2",
     "map": "SUBURBS-2",
     "cls": "CrackPickup",
-    "x": -5238.3,
-    "y": -5109.0,
-    "z": 0.0
+    "x": -27.5,
+    "y": -5238.3,
+    "z": -5109.0
   },
   {
     "unique": "SC_SUBURBS-2_CrackPickup_03",
@@ -20166,9 +20166,9 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - GaryHead",
     "map": "SUBURBS-2",
     "cls": "GaryHeadPickup",
-    "x": -11570.0,
-    "y": -5094.0,
-    "z": 0.0
+    "x": 5442.0,
+    "y": -11570.0,
+    "z": -5094.0
   },
   {
     "unique": "SC_SUBURBS-2_GasCanPickup_01",
@@ -20265,27 +20265,27 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - Grenades 8",
     "map": "SUBURBS-2",
     "cls": "GrenadePickup",
-    "x": -5228.1,
-    "y": -5115.0,
-    "z": -0.0
+    "x": -7.8,
+    "y": -5228.1,
+    "z": -5115.0
   },
   {
     "unique": "SC_SUBURBS-2_GrenadePickup_09",
     "name": "Ghetto - Grenades 9",
     "map": "SUBURBS-2",
     "cls": "GrenadePickup",
-    "x": -5218.2,
-    "y": -5112.0,
-    "z": 0.0
+    "x": -23.1,
+    "y": -5218.2,
+    "z": -5112.0
   },
   {
     "unique": "SC_SUBURBS-2_GrenadePickup_10",
     "name": "Ghetto - Grenades 10",
     "map": "SUBURBS-2",
     "cls": "GrenadePickup",
-    "x": -5202.2,
-    "y": -5112.0,
-    "z": 0.0
+    "x": -32.0,
+    "y": -5202.2,
+    "z": -5112.0
   },
   {
     "unique": "SC_SUBURBS-2_GrenadePickup_11",
@@ -20364,9 +20364,9 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - Rockets 2",
     "map": "SUBURBS-2",
     "cls": "LauncherAmmoPickup",
-    "x": -5210.0,
-    "y": -5108.0,
-    "z": 0.0
+    "x": -0.1,
+    "y": -5210.0,
+    "z": -5108.0
   },
   {
     "unique": "SC_SUBURBS-2_LauncherAmmoPickup_03",
@@ -20949,9 +20949,9 @@ SCROUNGE_CATALOG = [
     "name": "Ghetto - Shotgun Ammo 9",
     "map": "SUBURBS-2",
     "cls": "ShotgunAmmoPickup",
-    "x": 2400.6,
-    "y": 2401.3,
-    "z": 0.0
+    "x": -1882.0,
+    "y": -76.0,
+    "z": -5385.0
   },
   {
     "unique": "SC_SUBURBS-2_SledgePickup_01",
@@ -23163,9 +23163,9 @@ SCROUNGE_CATALOG = [
     "name": "Suburbs East - GaryHead",
     "map": "SUBURBS-4",
     "cls": "GaryHeadPickup",
-    "x": -4960.0,
-    "y": -5191.0,
-    "z": 0.0
+    "x": 79.0,
+    "y": -4960.0,
+    "z": -5191.0
   },
   {
     "unique": "SC_SUBURBS-4_GasCanPickup_01",
@@ -24000,27 +24000,27 @@ SCROUNGE_CATALOG = [
     "name": "Meat World - Catnip",
     "map": "SLAUGHTERHOUSE",
     "cls": "CatnipPickup",
-    "x": -3342.0,
-    "y": -5186.0,
-    "z": 0.0
+    "x": 69.0,
+    "y": -3342.0,
+    "z": -5186.0
   },
   {
     "unique": "SC_SLAUGHTERHOUSE_FastFoodPickup_01",
     "name": "Meat World - Fast Food 1",
     "map": "SLAUGHTERHOUSE",
     "cls": "FastFoodPickup",
-    "x": -1494.0,
-    "y": -5074.8,
-    "z": 0.0
+    "x": -67.0,
+    "y": -1494.0,
+    "z": -5074.8
   },
   {
     "unique": "SC_SLAUGHTERHOUSE_FastFoodPickup_02",
     "name": "Meat World - Fast Food 2",
     "map": "SLAUGHTERHOUSE",
     "cls": "FastFoodPickup",
-    "x": -1463.5,
-    "y": -5074.8,
-    "z": 0.0
+    "x": -67.3,
+    "y": -1463.5,
+    "z": -5074.8
   },
   {
     "unique": "SC_SLAUGHTERHOUSE_GSelectAmmoPickup_01",
@@ -24513,9 +24513,9 @@ SCROUNGE_CATALOG = [
     "name": "Compound - GaryHead",
     "map": "COMPOUND",
     "cls": "GaryHeadPickup",
-    "x": -459.0,
-    "y": 288.0,
-    "z": 0.0
+    "x": -435.0,
+    "y": -459.0,
+    "z": 288.0
   },
   {
     "unique": "SC_COMPOUND_GasCanPickup_01",
@@ -24720,9 +24720,9 @@ SCROUNGE_CATALOG = [
     "name": "Compound - Molotovs 1",
     "map": "COMPOUND",
     "cls": "MolotovPickup",
-    "x": -432.0,
-    "y": 117.0,
-    "z": 0.0
+    "x": -49.0,
+    "y": -432.0,
+    "z": 117.0
   },
   {
     "unique": "SC_COMPOUND_MolotovPickup_02",
@@ -26161,9 +26161,9 @@ NAMED_STASH_POS = [
   {
     "map": "TORABORA",
     "cls": "PlaguePickup",
-    "x": -3867.0,
-    "y": -564.2,
-    "z": 0.0
+    "x": 1318.0,
+    "y": -3867.0,
+    "z": -564.2
   },
   {
     "map": "LIBRARY2",
@@ -26458,5 +26458,405 @@ NAMED_STASH_POS = [
     "x": 5844.1,
     "y": -4313.7,
     "z": 195.9
+  }
+]
+
+# Append only. New piles get IDs after all legacy weekday variants.
+ADDITIONAL_SCROUNGE_CATALOG = [
+  {
+    "unique": "SC_COMPOUND_ChainsawPickup_01",
+    "name": "Compound - Chainsaw",
+    "map": "COMPOUND",
+    "cls": "ChainsawPickup",
+    "x": -57.0,
+    "y": -7399.0,
+    "z": 99.0
+  },
+  {
+    "unique": "SC_EASTMALL_ChainsawPickup_01",
+    "name": "East Mall - Chainsaw",
+    "map": "EASTMALL",
+    "cls": "ChainsawPickup",
+    "x": 7054.7,
+    "y": -39.2,
+    "z": -375.0
+  },
+  {
+    "unique": "SC_EASTMALL_MolotovPickup_03",
+    "name": "East Mall - Molotovs 3",
+    "map": "EASTMALL",
+    "cls": "MolotovPickup",
+    "x": 6635.0,
+    "y": 9.0,
+    "z": -219.0
+  },
+  {
+    "unique": "SC_EASTMALL_MolotovPickup_04",
+    "name": "East Mall - Molotovs 4",
+    "map": "EASTMALL",
+    "cls": "MolotovPickup",
+    "x": 6703.0,
+    "y": 7.0,
+    "z": -219.0
+  },
+  {
+    "unique": "SC_EASTMALL_MolotovPickup_05",
+    "name": "East Mall - Molotovs 5",
+    "map": "EASTMALL",
+    "cls": "MolotovPickup",
+    "x": 6735.0,
+    "y": 11.0,
+    "z": -219.0
+  },
+  {
+    "unique": "SC_EASTMALL_NapalmAmmoPickup_02",
+    "name": "East Mall - Napalm Ammo 2",
+    "map": "EASTMALL",
+    "cls": "NapalmAmmoPickup",
+    "x": 6858.0,
+    "y": 1.0,
+    "z": -333.0
+  },
+  {
+    "unique": "SC_FOREST_PizzaPickup_03",
+    "name": "Forest - Pizza 3",
+    "map": "FOREST",
+    "cls": "PizzaPickup",
+    "x": 7626.7,
+    "y": -14.6,
+    "z": -496.2
+  },
+  {
+    "unique": "SC_FOREST_PizzaPickup_04",
+    "name": "Forest - Pizza 4",
+    "map": "FOREST",
+    "cls": "PizzaPickup",
+    "x": 7628.8,
+    "y": 18.7,
+    "z": -496.2
+  },
+  {
+    "unique": "SC_FOREST_PizzaPickup_05",
+    "name": "Forest - Pizza 5",
+    "map": "FOREST",
+    "cls": "PizzaPickup",
+    "x": 7644.9,
+    "y": -19.7,
+    "z": -496.2
+  },
+  {
+    "unique": "SC_FOREST_PizzaPickup_06",
+    "name": "Forest - Pizza 6",
+    "map": "FOREST",
+    "cls": "PizzaPickup",
+    "x": 7658.0,
+    "y": 12.0,
+    "z": -496.2
+  },
+  {
+    "unique": "SC_FOREST_PizzaPickup_07",
+    "name": "Forest - Pizza 7",
+    "map": "FOREST",
+    "cls": "PizzaPickup",
+    "x": 7658.9,
+    "y": -7.3,
+    "z": -496.2
+  },
+  {
+    "unique": "SC_GREENBELT2_ChainsawPickup_02",
+    "name": "Napalm Factory Exterior - Chainsaw 2",
+    "map": "GREENBELT2",
+    "cls": "ChainsawPickup",
+    "x": -3091.3,
+    "y": -22.0,
+    "z": -1193.0
+  },
+  {
+    "unique": "SC_GREENBELT2_MachineGunPickup_05",
+    "name": "Napalm Factory Exterior - Machine Gun 5",
+    "map": "GREENBELT2",
+    "cls": "MachineGunPickup",
+    "x": 6437.9,
+    "y": 72.7,
+    "z": -1542.0
+  },
+  {
+    "unique": "SC_GREENBELT2_RifleAmmoPickup_01",
+    "name": "Napalm Factory Exterior - Rifle Ammo 1",
+    "map": "GREENBELT2",
+    "cls": "RifleAmmoPickup",
+    "x": 6158.0,
+    "y": -32.8,
+    "z": -1072.0
+  },
+  {
+    "unique": "SC_GREENBELT2_RifleAmmoPickup_02",
+    "name": "Napalm Factory Exterior - Rifle Ammo 2",
+    "map": "GREENBELT2",
+    "cls": "RifleAmmoPickup",
+    "x": 6175.4,
+    "y": -3.3,
+    "z": -1072.0
+  },
+  {
+    "unique": "SC_GREENBELT2_RifleAmmoPickup_03",
+    "name": "Napalm Factory Exterior - Rifle Ammo 3",
+    "map": "GREENBELT2",
+    "cls": "RifleAmmoPickup",
+    "x": 6184.0,
+    "y": -64.0,
+    "z": -1072.0
+  },
+  {
+    "unique": "SC_GREENBELT2_RiflePickup_03",
+    "name": "Napalm Factory Exterior - Hunting Rifle 3",
+    "map": "GREENBELT2",
+    "cls": "RiflePickup",
+    "x": 6152.4,
+    "y": 46.0,
+    "z": -1075.0
+  },
+  {
+    "unique": "SC_HIGHLANDS_MolotovPickup_03",
+    "name": "Trainyard Area - Molotovs 3",
+    "map": "HIGHLANDS",
+    "cls": "MolotovPickup",
+    "x": -1904.0,
+    "y": 22.0,
+    "z": -870.0
+  },
+  {
+    "unique": "SC_HIGHLANDS_MolotovPickup_04",
+    "name": "Trainyard Area - Molotovs 4",
+    "map": "HIGHLANDS",
+    "cls": "MolotovPickup",
+    "x": -1876.0,
+    "y": 57.0,
+    "z": -869.0
+  },
+  {
+    "unique": "SC_HIGHLANDS_NapalmPickup_01",
+    "name": "Trainyard Area - Napalm",
+    "map": "HIGHLANDS",
+    "cls": "NapalmPickup",
+    "x": -53.7,
+    "y": -5511.3,
+    "z": -943.2
+  },
+  {
+    "unique": "SC_RWSBLOCK_MP5AmmoPickup_07",
+    "name": "Office Complex - MP5 Ammo 7",
+    "map": "RWSBLOCK",
+    "cls": "MP5AmmoPickup",
+    "x": -26.2,
+    "y": 5035.4,
+    "z": -956.5
+  },
+  {
+    "unique": "SC_RWSBLOCK_MP5Pickup_01",
+    "name": "Office Complex - MP5",
+    "map": "RWSBLOCK",
+    "cls": "MP5Pickup",
+    "x": -1.7,
+    "y": -283.8,
+    "z": -1379.0
+  },
+  {
+    "unique": "SC_RWSBLOCK_MolotovPickup_14",
+    "name": "Office Complex - Molotovs 14",
+    "map": "RWSBLOCK",
+    "cls": "MolotovPickup",
+    "x": 3592.0,
+    "y": -7.0,
+    "z": -1690.0
+  },
+  {
+    "unique": "SC_SLAUGHTERHOUSE_MedKitPickup_05",
+    "name": "Meat World - Medkit 5",
+    "map": "SLAUGHTERHOUSE",
+    "cls": "MedKitPickup",
+    "x": 17.0,
+    "y": -1674.0,
+    "z": -5386.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_BodyArmorPickup_04",
+    "name": "Ghetto - Body Armor 4",
+    "map": "SUBURBS-2",
+    "cls": "BodyArmorPickup",
+    "x": -2184.0,
+    "y": -32.0,
+    "z": -5378.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_FastFoodPickup_06",
+    "name": "Ghetto - Fast Food 6",
+    "map": "SUBURBS-2",
+    "cls": "FastFoodPickup",
+    "x": -2114.0,
+    "y": -58.0,
+    "z": -5377.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_FastFoodPickup_07",
+    "name": "Ghetto - Fast Food 7",
+    "map": "SUBURBS-2",
+    "cls": "FastFoodPickup",
+    "x": -2086.0,
+    "y": -26.0,
+    "z": -5374.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_FastFoodPickup_08",
+    "name": "Ghetto - Fast Food 8",
+    "map": "SUBURBS-2",
+    "cls": "FastFoodPickup",
+    "x": -2064.0,
+    "y": -18.0,
+    "z": -5375.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_FastFoodPickup_09",
+    "name": "Ghetto - Fast Food 9",
+    "map": "SUBURBS-2",
+    "cls": "FastFoodPickup",
+    "x": -2036.0,
+    "y": -30.0,
+    "z": -5372.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_KevlarPickup_04",
+    "name": "Ghetto - Kevlar 4",
+    "map": "SUBURBS-2",
+    "cls": "KevlarPickup",
+    "x": -2201.0,
+    "y": -55.0,
+    "z": -5380.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_KevlarPickup_05",
+    "name": "Ghetto - Kevlar 5",
+    "map": "SUBURBS-2",
+    "cls": "KevlarPickup",
+    "x": -2.8,
+    "y": -5178.4,
+    "z": -5084.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_MP5AmmoPickup_05",
+    "name": "Ghetto - MP5 Ammo 5",
+    "map": "SUBURBS-2",
+    "cls": "MP5AmmoPickup",
+    "x": -4339.8,
+    "y": -71.7,
+    "z": -5189.5
+  },
+  {
+    "unique": "SC_SUBURBS-2_MachineGunPickup_04",
+    "name": "Ghetto - Machine Gun 4",
+    "map": "SUBURBS-2",
+    "cls": "MachineGunPickup",
+    "x": -1966.0,
+    "y": -9.0,
+    "z": -5315.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_MachineGunPickup_05",
+    "name": "Ghetto - Machine Gun 5",
+    "map": "SUBURBS-2",
+    "cls": "MachineGunPickup",
+    "x": -1921.0,
+    "y": -11.0,
+    "z": -5315.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_MachineGunPickup_06",
+    "name": "Ghetto - Machine Gun 6",
+    "map": "SUBURBS-2",
+    "cls": "MachineGunPickup",
+    "x": -1878.0,
+    "y": -13.0,
+    "z": -5315.0
+  },
+  {
+    "unique": "SC_SUBURBS-2_RiflePickup_02",
+    "name": "Ghetto - Hunting Rifle 2",
+    "map": "SUBURBS-2",
+    "cls": "RiflePickup",
+    "x": 4.7,
+    "y": -5275.1,
+    "z": -5037.9
+  },
+  {
+    "unique": "SC_WESTMALL_CrackPickup_07",
+    "name": "West Mall - Health Pipe 7",
+    "map": "WESTMALL",
+    "cls": "CrackPickup",
+    "x": -2491.0,
+    "y": 16.0,
+    "z": 133.0
+  },
+  {
+    "unique": "SC_PARADE_FastFoodPickup_01",
+    "name": "Parade - Fast Food 1",
+    "map": "PARADE",
+    "cls": "FastFoodPickup",
+    "x": -4644.9,
+    "y": -4419.5,
+    "z": -4361.0
+  },
+  {
+    "unique": "SC_PARADE_FastFoodPickup_02",
+    "name": "Parade - Fast Food 2",
+    "map": "PARADE",
+    "cls": "FastFoodPickup",
+    "x": -4641.9,
+    "y": -4376.5,
+    "z": -4356.0
+  },
+  {
+    "unique": "SC_PARADE_FastFoodPickup_03",
+    "name": "Parade - Fast Food 3",
+    "map": "PARADE",
+    "cls": "FastFoodPickup",
+    "x": -4618.9,
+    "y": -4421.5,
+    "z": -4361.0
+  },
+  {
+    "unique": "SC_PARADE_FastFoodPickup_04",
+    "name": "Parade - Fast Food 4",
+    "map": "PARADE",
+    "cls": "FastFoodPickup",
+    "x": -4601.1,
+    "y": -4381.8,
+    "z": -4365.0
+  },
+  {
+    "unique": "SC_PARADE_FastFoodPickup_05",
+    "name": "Parade - Fast Food 5",
+    "map": "PARADE",
+    "cls": "FastFoodPickup",
+    "x": -4592.5,
+    "y": -4422.8,
+    "z": -4361.0
+  },
+  {
+    "unique": "SC_PARADE_MP5Pickup_01",
+    "name": "Parade - MP5",
+    "map": "PARADE",
+    "cls": "MP5Pickup",
+    "x": -1106.6,
+    "y": 172.3,
+    "z": -4380.6
+  },
+  {
+    "unique": "SC_PARADE_SledgePickup_01",
+    "name": "Parade - Sledgehammer",
+    "map": "PARADE",
+    "cls": "SledgePickup",
+    "x": -1098.5,
+    "y": 165.2,
+    "z": -4401.1
   }
 ]

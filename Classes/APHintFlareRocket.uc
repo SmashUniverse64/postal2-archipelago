@@ -8,23 +8,24 @@ var float Age;
 var float NextBurst;
 var int BurstN;
 var bool bCluster;
+var int BurstCount;
+var bool bSoundSource;
 
 const FLY_TIME = 2.2;
-const BURST_COUNT = 5;
 const BURST_GAP = 0.09;
 const FLY_SPEED = 2400.0;
 
 function PostBeginPlay()
 {
-	local rotator R;
-
 	Super.PostBeginPlay();
 	SetCollision(false, false, false);
 	bCollideWorld = false;
-	R.Pitch = 16384;
-	R.Yaw = 0;
-	R.Roll = 0;
-	SetRotation(R);
+}
+
+// Only the rocket closest to the player supplies sound for the whole volley.
+function StartSound()
+{
+	bSoundSource = true;
 	Spawn(class'APHintFlareSfx',,, Location);
 }
 
@@ -39,7 +40,7 @@ function Tick(float DeltaTime)
 		if (NextBurst <= 0)
 		{
 			Off = vect(0,0,0);
-			if (BurstN < BURST_COUNT)
+			if (BurstN < BurstCount)
 			{
 				Off.X = (FRand() * 2 - 1) * 110;
 				Off.Y = (FRand() * 2 - 1) * 110;
@@ -48,7 +49,7 @@ function Tick(float DeltaTime)
 			Spawn(class'APHintFlareBurst',,, Location + Off);
 			BurstN++;
 			NextBurst = BURST_GAP;
-			if (BurstN >= BURST_COUNT)
+			if (BurstN >= BurstCount)
 				Destroy();
 		}
 		return;
@@ -64,12 +65,14 @@ function Tick(float DeltaTime)
 		bCluster = true;
 		BurstN = 0;
 		NextBurst = 0;
-		Spawn(class'APHintFlareBoom',,, Location);
+		if (bSoundSource)
+			Spawn(class'APHintFlareBoom',,, Location);
 	}
 }
 
 defaultproperties
 {
+	BurstCount=5
 	bStatic=false
 	bNoDelete=false
 	bHidden=false
@@ -89,9 +92,10 @@ defaultproperties
 	bBlockNonZeroExtentTraces=false
 	RemoteRole=ROLE_None
 	DrawType=DT_StaticMesh
-	StaticMesh=StaticMesh'stuff.stuff1.launcherrocket'
-	// Larger than a fired launcher rocket (scale 1) so the trail reads across a map.
-	DrawScale=2.0
+	StaticMesh=StaticMesh'Archipelago.APHintFlare'
+	Skins(0)=Texture'Archipelago.APHintFlareSkin'
+	// Keep the silhouette readable above distant rooftops.
+	DrawScale=5.0
 	AmbientGlow=255
 	CullDistance=0
 	CollisionRadius=1

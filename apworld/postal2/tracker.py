@@ -15,6 +15,8 @@ from .data import (
     errand_item_names_for_day,
     errands_for_day,
     hunt_day_index,
+    pile_open_on_hunt_day,
+    required_check_errand,
     requires_cop_uniform,
     strip_hunt_day,
     world_locations,
@@ -61,6 +63,7 @@ def dad_reachable(items: set[str], start_day: int = 0) -> bool:
 
 
 def location_in_logic(name: str, items: set[str], map_days=None, start_day: int = 0) -> bool:
+    tagged_day = hunt_day_index(name)
     name = strip_hunt_day(name)
     meta = _meta().get(name)
     unique = meta["unique"] if meta else ""
@@ -77,8 +80,12 @@ def location_in_logic(name: str, items: set[str], map_days=None, start_day: int 
                    if m.get("visit") == mk and m["key"] in map_days]
             if vis:
                 day = min(vis)
-    elif map_days and mk and unique.startswith("SC_"):
-        day = int(map_days.get(mk, day))
+    elif mk and unique.startswith("SC_"):
+        hunt = (map_days or {}).get(mk, tagged_day)
+        if hunt is not None:
+            day = int(hunt)
+            if not pile_open_on_hunt_day(unique, day):
+                return False
     if not day_open(items, day, start_day):
         return False
     need = errand_item_name(unique) if unique else ""
@@ -90,9 +97,20 @@ def location_in_logic(name: str, items: set[str], map_days=None, start_day: int 
         for friday in errands_for_day(4, for_sleep=False):
             if not location_in_logic(friday, items, map_days, start_day):
                 return False
+    required = required_check_errand(unique)
+    if required and required not in items:
+        return False
     if requires_cop_uniform(name) and "Cop Uniform" not in items:
         return False
     return True
+
+
+def remaining_locations(ctx) -> set[int]:
+    """Include campaign work even if another slot already collected its reward."""
+    missing = set(getattr(ctx, "missing_locations", ()) or ())
+    if hasattr(ctx, "pending_collected_errands"):
+        missing.update(ctx.pending_collected_errands())
+    return missing
 
 
 def in_logic_rows(ctx) -> list[tuple[int, str]]:
@@ -106,7 +124,7 @@ def in_logic_rows(ctx) -> list[tuple[int, str]]:
     lookup = getattr(ctx, "location_names", None)
     if lookup is None:
         return rows
-    for loc_id in getattr(ctx, "missing_locations", ()):
+    for loc_id in remaining_locations(ctx):
         try:
             name = lookup.lookup_in_game(int(loc_id))
         except Exception:
@@ -131,7 +149,7 @@ def tracker_summary(ctx) -> tuple[int, int, int]:
     Friday goal do not count.
     """
     rows = in_logic_rows(ctx)
-    missing = len(getattr(ctx, "missing_locations", ()) or ())
+    missing = len(remaining_locations(ctx))
     meta = _meta()
     errands = 0
     for _day, name in rows:

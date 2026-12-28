@@ -3,6 +3,46 @@
 ///////////////////////////////////////////////////////////////////////////////
 class APHUD extends AWWrapHUD;
 
+var transient APPetition Petition;
+
+// Only change the material during the first-person render. Saves, third
+// person attachments and other mods keep the weapon's original skin.
+simulated event PostRender(Canvas C)
+{
+	local ClipboardWeapon W;
+	local APGameInfo G;
+
+	G = APGameInfo(Level.Game);
+	if (G != None && G.PetitionText != "" && PlayerOwner != None
+		&& !PlayerOwner.bBehindView && PlayerOwner.Pawn != None
+		&& PlayerOwner.ViewTarget == PlayerOwner.Pawn)
+		W = ClipboardWeapon(PlayerOwner.Pawn.Weapon);
+	if (W == None || W.Skins.Length < 2 || W.Skins[1] != Texture'WeaponSkins.clipboard_timb')
+	{
+		Super.PostRender(C);
+		return;
+	}
+	if (Petition == None)
+		Petition = new(self) class'APPetition';
+	W.Skins[1] = Petition.GetPaper(G.PetitionText);
+	Super.PostRender(C);
+	W.Skins[1] = Texture'WeaponSkins.clipboard_timb';
+}
+
+// Engine.HUD calls this immediately after the weapon has been posed and drawn.
+function DisplayMessages(Canvas C)
+{
+	local ClipboardWeapon W;
+
+	if (Petition != None && PlayerOwner != None && PlayerOwner.Pawn != None)
+	{
+		W = ClipboardWeapon(PlayerOwner.Pawn.Weapon);
+		if (W != None && W.Skins.Length > 1 && W.Skins[1] == Petition.Page)
+			Petition.PrintPage(C, W);
+	}
+	Super.DisplayMessages(C);
+}
+
 simulated function DrawHUD(canvas Canvas)
 {
 	Super.DrawHUD(Canvas);

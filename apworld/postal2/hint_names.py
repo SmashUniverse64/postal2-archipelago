@@ -2,8 +2,7 @@
 
 HINT_LABELS is (map_key, catalog label, hint without map prefix).
 The catalog label must match exactly (GaryHead 1, not Gary Autobiography 1).
-Every scrounge pile is listed. Walk a map like Main Street and replace
-the draft place-seed lines with specific names. Unique IDs stay the same.
+Every eligible pile needs an explicit place description. Keep existing IDs stable.
 Generate a new seed after adding names.
 """
 
@@ -12,7 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 import re
 
-from .catalog import NAMED_STASH_POS, SCROUNGE_CATALOG
+from .catalog import ADDITIONAL_SCROUNGE_CATALOG, NAMED_STASH_POS, SCROUNGE_CATALOG
 from .place_seeds import NAMED_PLACE_SEEDS, PLACE_SEEDS
 
 # map_key, generic label as in catalog/ATM/Crackola/named
@@ -31,6 +30,7 @@ HINT_LABELS = [
     ("SUBURBS-2", "Body Armor 1", "Body Armor Shanty across from Billboards"),
     ("SUBURBS-2", "Body Armor 2", "Body Armor Highest Shanty House Exterior Walkway"),
     ("SUBURBS-2", "Body Armor 3", "Body Armor on Police Garage Workbench"),
+    ("SUBURBS-2", "Body Armor 4", "Body Armor by Kevlar in Doubledecker Shanty Lower Floor"),
     ("SUBURBS-2", "Cash 1", "More Cash North House on Table"),
     ("SUBURBS-2", "Cash 2", "Even More Cash North House on Table"),
     ("SUBURBS-2", "Cash 3", "Cash North House on Table"),
@@ -97,6 +97,10 @@ HINT_LABELS = [
     ("SUBURBS-2", "Fast Food 3", "Fast Food Dumpster outside Bates Hotel"),
     ("SUBURBS-2", "Fast Food 4", "More Fast Food Dumpster outside Bates Hotel"),
     ("SUBURBS-2", "Fast Food 5", "The Last Fast Food Dumpster outside Bates Hotel"),
+    ("SUBURBS-2", "Fast Food 6", "Fast Food by Body Armor in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Fast Food 7", "More Fast Food by Body Armor in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Fast Food 8", "Fast Food by Machine Guns in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Fast Food 9", "More Fast Food by Machine Guns in Doubledecker Shanty Lower Floor"),
     ("SUBURBS-2", "Flamethrower", "Flamethrower Bates Hotel Room A-1"),
     ("SUBURBS-2", "GaryHead", "Gary Autobiography 7th Heaven Roof"),
     ("SUBURBS-2", "Gas Can", "Gas Can North House Shed"),
@@ -117,9 +121,9 @@ HINT_LABELS = [
     ("SUBURBS-2", "Grenades 5", "Yet Another Grenades Shanty Town Archway"),
     ("SUBURBS-2", "Grenades 6", "The Last Grenades Shanty Town Archway"),
     ("SUBURBS-2", "Grenades 7", "Grenades Shantytown Concrete House Exterior"),
-    ("SUBURBS-2", "Grenades 8", "Grenades Bates Hotel Room A-4 Closet"),
-    ("SUBURBS-2", "Grenades 9", "More Grenades Hotel Room A-4 Closet"),
-    ("SUBURBS-2", "Grenades 10", "The Last Grenades Hotel Room A-4 Closet"),
+    ("SUBURBS-2", "Grenades 8", "Grenades Bates Hotel Room A-1 Closet"),
+    ("SUBURBS-2", "Grenades 9", "More Grenades Bates Hotel Room A-1 Closet"),
+    ("SUBURBS-2", "Grenades 10", "The Last Grenades Bates Hotel Room A-1 Closet"),
     ("SUBURBS-2", "Grenades 11", "Grenades Between Shantytown Doubledecker"),
     ("SUBURBS-2", "Grenades 12", "More Grenades Between Shantytown Doubledecker"),
     ("SUBURBS-2", "Grenades 13", "Grenades between Between Shantytown Doubledecker"),
@@ -129,13 +133,20 @@ HINT_LABELS = [
     ("SUBURBS-2", "Health Pipe 3", "Health Pipe Bates Hotel Room A-2"),
     ("SUBURBS-2", "Health Pipe 4", "Health Pipe Bates Hotel Room A-4 Bed"),
     ("SUBURBS-2", "Hunting Rifle", "Health Pipe Highest Shanty House"),
+    ("SUBURBS-2", "Hunting Rifle 2", "Hunting Rifle above Grenades in Bates Hotel Room A-1 Closet"),
     ("SUBURBS-2", "Kevlar 1", "Kevlar Shanty Concrete Doubledecker Upper Floor"),
     ("SUBURBS-2", "Kevlar 2", "Kevlar Bates Hotel Room B-2"),
     ("SUBURBS-2", "Kevlar 3", "Kevlar Police Garage Workbench"),
+    ("SUBURBS-2", "Kevlar 4", "Kevlar beside Body Armor in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Kevlar 5", "Kevlar over Rockets in Bates Hotel Room A-1 Closet"),
+    ("SUBURBS-2", "MP5 Ammo 5", "MP5 Ammo beside Glock Ammo in Shantytown Tin House"),
     ("SUBURBS-2", "Machete", "Machete behind 7th Heaven Counter"),
     ("SUBURBS-2", "Machine Gun 1", "Machine Gun Shanty House Table"),
     ("SUBURBS-2", "Machine Gun 2", "Another Machine Gun Bates Hotel Room A-4"),
     ("SUBURBS-2", "Machine Gun 3", "Machine Gun Bates Hotel Room A-4"),
+    ("SUBURBS-2", "Machine Gun 4", "Machine Gun above Fast Food in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Machine Gun 5", "Middle Machine Gun in Doubledecker Shanty Lower Floor"),
+    ("SUBURBS-2", "Machine Gun 6", "Machine Gun above Shotgun Ammo in Doubledecker Shanty Lower Floor"),
     ("SUBURBS-2", "Machine Gun Ammo 1", "Machine Gun Ammo Highest Shanty House"),
     ("SUBURBS-2", "Machine Gun Ammo 2", "Another Machine Gun Ammo Highest Shanty House"),
     ("SUBURBS-2", "Machine Gun Ammo 3", "Machine Gun Ammo Bates Hotel Employees Only Room"),
@@ -214,7 +225,7 @@ HINT_LABELS = [
     ("GREENBELT1", "Cash 4", "Another Cash Paradise Times Desk"),
     ("GREENBELT1", "Cash 5", "Yet Another Cash Paradise Times Desk"),
     ("GREENBELT1", "Cash 6", "The Last Cash Paradise Times Desk"),
-    ("GREENBELT1", "Cash 7", "Cash Paradise Times Roof"),
+    ("GREENBELT1", "Cash 7", "Cash above Bank Vault near Filing Cabinets"),
     ("GREENBELT1", "Cash 8", "Cash Bank Vault Back Shelf"),
     ("GREENBELT1", "Cash 9", "More Cash Bank Vault Back Shelf"),
     ("GREENBELT1", "Cash 10", "Even More Cash Bank Vault Back Shelf"),
@@ -607,6 +618,9 @@ HINT_LABELS = [
     ("UNDERHUB", "Rifle Ammo 3", "Rifle Ammo Main Arena on Pipes"),
     ("UNDERHUB", "Rockets 1", "Rockets Cache Room before Tora Bora"),
     ("UNDERHUB", "Rockets 2", "Rockets near Toxic Waste Barrel Pile"),
+    ("UNDERHUB", "Shotgun 1", "Shotgun on Wooden Crates in Sewer Cache Room"),
+    ("UNDERHUB", "Shotgun 2", "Shotgun at Base of Wooden Crates in Sewer Cache Room"),
+    ("UNDERHUB", "Shotgun 3", "Second Shotgun on Wooden Crates in Sewer Cache Room"),
     ("UNDERHUB", "Shotgun Ammo 1", "Shotgun Ammo Cache Room before Tora Bora"),
     ("UNDERHUB", "Shotgun Ammo 2", "Another Shotgun Ammo Cache Room before Tora Bora"),
     ("UNDERHUB", "Sledgehammer", "Sledgehammer Tora Approach at Bottom of Ladder"),
@@ -850,6 +864,7 @@ HINT_LABELS = [
     ("SUBURBS-1", "Cash 6", "Even More More More More Cash Lucky Ganesh Money Closet"),
     ("SUBURBS-1", "Cash 7", "The Last Cash Lucky Ganesh Money Closet"),
     ("SUBURBS-1", "Cash 8", "Cash Lucky Ganesh Register"),
+    ("SUBURBS-1", "Catnip", "Catnip in Cat Sanctuary Behind Lucky Ganesh"),
     ("SUBURBS-1", "Chainsaw", "Chainsaw Railroad Cliff"),
     ("SUBURBS-1", "CopRadarPlug", "Cop Radar Plugin Lucky Ganesh Computer Desk"),
     ("SUBURBS-1", "Cow Head", "Cow Head Lucky Ganesh Closet"),
@@ -958,6 +973,7 @@ HINT_LABELS = [
     ("SUBURBS-1", "Pistol Ammo 3", "More Pistol Ammo Lucky Ganesh Upper Hall"),
     ("SUBURBS-1", "RadarTarget", "Radar Plugin in Repository Tree"),
     ("SUBURBS-1", "Rifle Ammo", "Rifle Ammo Lucky Ganesh Closet"),
+    ("SUBURBS-1", "Rocket Launcher", "Rocket Launcher by Dog Pit Tunnel Light"),
     ("SUBURBS-1", "Rockets 1", "Rockets Cat Sanctuary Behind Lucky Ganesh"),
     ("SUBURBS-1", "Rockets 2", "Rockets Lucky Ganesh Closet"),
     ("SUBURBS-1", "Rockets 3", "More Rockets Lucky Ganesh Closet"),
@@ -1249,6 +1265,8 @@ HINT_LABELS = [
     ("RWSBLOCK", "Kevlar 1", "Kevlar RWS Office Desk"),
     ("RWSBLOCK", "Kevlar 2", "Kevlar RWS Office Filing Cabinet"),
     ("RWSBLOCK", "Kevlar 3", "Kevlar Cliff Cache"),
+    ("RWSBLOCK", "MP5", "MP5 by Palm Tree in South Ravine"),
+    ("RWSBLOCK", "MP5 Ammo 7", "MP5 Ammo on Beer Office Desk by Machete"),
     ("RWSBLOCK", "Machete", "Machete Beer Office Desk"),
     ("RWSBLOCK", "Machine Gun 1", "Machine Gun LAN Party Office Desk"),
     ("RWSBLOCK", "Machine Gun 2", "Machine Gun Picnic Table Behind RWS"),
@@ -1269,6 +1287,7 @@ HINT_LABELS = [
     ("RWSBLOCK", "Medkit 7", "More Medkit Cliff Cache"),
     ("RWSBLOCK", "Medkit 8", "The Last Medkit Cliff Cache"),
     ("RWSBLOCK", "Molotovs 1", "Molotovs Huge Dumpster"),
+    ("RWSBLOCK", "Molotovs 14", "Molotovs in East Ravine Bushes below Offices"),
     ("RWSBLOCK", "Molotovs 2", "Molotovs Alley Behind Gasline"),
     ("RWSBLOCK", "Molotovs 3", "Another Molotovs Alley Behind Gasline"),
     ("RWSBLOCK", "Molotovs 4", "Molotovs Picnic Table Behind RWS"),
@@ -1368,6 +1387,10 @@ HINT_LABELS = [
     ("ESTATES", "Fast Food 3", "Fast Food Block Party Table 4"),
     ("ESTATES", "Fast Food 4", "Fast Food Block Party Table 1"),
     ("ESTATES", "Fast Food 5", "Fast Food Block Party Table 2"),
+    ("ESTATES", "Flamethrower 1", "Flamethrower Condemned House Dresser"),
+    ("ESTATES", "Flamethrower 2", "Flamethrower Protestor House Dresser"),
+    ("ESTATES", "Flamethrower 3", "Flamethrower Cop House Dresser"),
+    ("ESTATES", "Flamethrower 4", "Flamethrower by Trash Pail in Gangster House Bathroom"),
     ("ESTATES", "Glock 1", "Glock Cop House Bedroom Dresser 1"),
     ("ESTATES", "Glock 2", "Glock Cop House Bedroom Dresser 2"),
     ("ESTATES", "Glock Ammo 1", "Glock Ammo Condemned House Dresser"),
@@ -1380,7 +1403,7 @@ HINT_LABELS = [
     ("ESTATES", "Grenades 3", "Grenades SWAT House Bedroom Dresser"),
     ("ESTATES", "Grenades 4", "Grenades Women's House Table 2"),
     ("ESTATES", "Grenades 5", "Grenades Women's House Table"),
-    ("ESTATES", "GunRadarPlug", "Piranha Plug-in Chicken Queen Roof"),
+    ("ESTATES", "GunRadarPlug", "Piranha Plug-in Condemned House Interior"),
     ("ESTATES", "Health Pipe 1", "Health Pipe Condemned House Kitchen Counter 1"),
     ("ESTATES", "Health Pipe 2", "Health Pipe Condemned House Kitchen Counter 2"),
     ("ESTATES", "Health Pipe 3", "Health Pipe Condemned House Kitchen Counter 3"),
@@ -1443,6 +1466,8 @@ HINT_LABELS = [
     ("ESTATES", "Sawed-Off", "Sawed-Off Metal Support Beams"),
     ("ESTATES", "Scissors 1", "Scissors Protestor House Dresser"),
     ("ESTATES", "Scissors 2", "Scissors Women's House Dresser"),
+    ("ESTATES", "Scythe 1", "Scythe near Water Tank outside Condemned House"),
+    ("ESTATES", "Scythe 2", "Scythe near Water Heater by Tora Bora House Bathroom"),
     ("ESTATES", "Shears", "Shears Redneck House Exterior Bushes"),
     ("ESTATES", "Shocker", "Shocker Doctor's House Table"),
     ("ESTATES", "Shotgun 1", "Shotgun SWAT House between Bedroom Dressers"),
@@ -1482,6 +1507,7 @@ HINT_LABELS = [
     ("GREENBELT2", "Cash 15", "The Last Cash Warehouse Office Desk"),
     ("GREENBELT2", "Catnip", "Catnip Warehouse Storeroom Upper Platform"),
     ("GREENBELT2", "Chainsaw", "Chainsaw Squatter Building Parkour Roof Cache"),
+    ("GREENBELT2", "Chainsaw 2", "Chainsaw in Warehouse by Office Shelving"),
     ("GREENBELT2", "CopRadarPlug", "Cop Radar Plugin Destroyed Building Upper Floor across Gap"),
     ("GREENBELT2", "DogTreatBox", "Dog Treat Box Warehouse Weed Room Shelf"),
     ("GREENBELT2", "Donut", "Donut Squatter Building Roof Cache"),
@@ -1520,6 +1546,7 @@ HINT_LABELS = [
     ("GREENBELT2", "Health Pipe 5", "Another Health Pipe Squatter Building Interior Floor"),
     ("GREENBELT2", "Hunting Rifle 1", "Hunting Rifle Exterior Tank Room Roof"),
     ("GREENBELT2", "Hunting Rifle 2", "Hunting Rifle Squatter Building Exterior near Entrance"),
+    ("GREENBELT2", "Hunting Rifle 3", "Hunting Rifle in Squatter Building Parkour Roof Cache"),
     ("GREENBELT2", "Kevlar 1", "Kevlar Overturned Traincar"),
     ("GREENBELT2", "Kevlar 2", "Kevlar Destroyed Building Upper Floor"),
     ("GREENBELT2", "Kevlar 3", "Kevlar Squatter Building Roof Cache"),
@@ -1529,6 +1556,7 @@ HINT_LABELS = [
     ("GREENBELT2", "Machine Gun 2", "Machine Gun Warehouse Weed Room Shelf 2"),
     ("GREENBELT2", "Machine Gun 3", "Machine Gun Warehouse Weed Room Shelf 3"),
     ("GREENBELT2", "Machine Gun 4", "Machine Gun Destroyed Building Upper Floor"),
+    ("GREENBELT2", "Machine Gun 5", "Machine Gun by Squatter Building Lower Catwalk Railing"),
     ("GREENBELT2", "Medkit 1", "Medkit Warehouse Exterior Loading Dock"),
     ("GREENBELT2", "Medkit 2", "Another Medkit Warehouse Exterior Loading Dock"),
     ("GREENBELT2", "Medkit 3", "Medkit Warehouse Weed Room"),
@@ -1552,6 +1580,9 @@ HINT_LABELS = [
     ("GREENBELT2", "Pizza 1", "Pizza Warehouse Office"),
     ("GREENBELT2", "Pizza 2", "Another Pizza Warehouse Office"),
     ("GREENBELT2", "RadarTarget", "Radar Plugin Warehouse Storeroom Upper Ledge"),
+    ("GREENBELT2", "Rifle Ammo 1", "Rifle Ammo in Middle of Squatter Building Roof Cache"),
+    ("GREENBELT2", "Rifle Ammo 2", "Rifle Ammo at Rifle End of Squatter Building Roof Cache"),
+    ("GREENBELT2", "Rifle Ammo 3", "Rifle Ammo at Grenade End of Squatter Building Roof Cache"),
     ("GREENBELT2", "Rocket Launcher", "Rocket Launcher Warehouse Exterior AC Unit"),
     ("GREENBELT2", "Rockets", "Rockets Destroyed Building Upper Floor across Gap"),
     ("GREENBELT2", "Sawed-Off", "Sawed-Off Squatter Building Roof Cache"),
@@ -1717,6 +1748,9 @@ HINT_LABELS = [
     ("HIGHLANDS", "MP5 5", "Another MP5 Warehouse Exterior Roof"),
     ("HIGHLANDS", "MP5 6", "The Last MP5 Warehouse Exterior Roof"),
     ("HIGHLANDS", "MP5 Ammo", "MP5 Ammo Trainyard on top of Shipping Container"),
+    ("HIGHLANDS", "Molotovs 3", "Molotovs on Trainyard Elevated Building Crates by Catwalk"),
+    ("HIGHLANDS", "Molotovs 4", "More Molotovs on Trainyard Elevated Building Crates by Catwalk"),
+    ("HIGHLANDS", "Napalm", "Napalm in Warehouse Gate Guardpost above Shotgun"),
     ("HIGHLANDS", "Pistol 1", "Pistol Warehouse Exterior inside Guardpost"),
     ("HIGHLANDS", "Pistol 2", "Pistol Trainyard on top of Shipping Container"),
     ("HIGHLANDS", "Pistol 3", "Pistol on Crate near Dumpsters"),
@@ -1803,6 +1837,8 @@ HINT_LABELS = [
     ("INDUSTRY", "Fast Food 2", "Fast Food Brewery Exit Table"),
     ("INDUSTRY", "Fast Food 3", "Another Fast Food Brewery Exit Table"),
     ("INDUSTRY", "Fast Food 4", "Fast Food Vacant Building near Clinic on Crate"),
+    ("INDUSTRY", "Flamethrower 1", "Flamethrower Hidden Alcove Brewery Exterior"),
+    ("INDUSTRY", "Flamethrower 2", "Flamethrower on Polar Bear Patrol Armory Shelves"),
     ("INDUSTRY", "Gas Can 1", "Gas Can Brewery Exit Floor"),
     ("INDUSTRY", "Gas Can 2", "More Gas Can Brewery Exit Floor"),
     ("INDUSTRY", "Gas Can 3", "Gas Can Brewery Backroom Armory"),
@@ -2035,6 +2071,7 @@ HINT_LABELS = [
     ("EASTMALL", "Cash 6", "Cash Turdines Counter"),
     ("EASTMALL", "Cash 7", "Another Cash Turdines Counter"),
     ("EASTMALL", "Catnip", "Catnip Pornstrom Dressing Room"),
+    ("EASTMALL", "Chainsaw", "Chainsaw at Far End of ATF-R-Us Backroom Shelves"),
     ("EASTMALL", "Donut 1", "Donut ATF-R-Us Backroom"),
     ("EASTMALL", "Donut 2", "More Donut ATF-R-Us Backroom"),
     ("EASTMALL", "Donut 3", "Even More Donut ATF-R-Us Backroom"),
@@ -2110,7 +2147,11 @@ HINT_LABELS = [
     ("EASTMALL", "MP5 Ammo 2", "Another MP5 Ammo Bookstore Shelf"),
     ("EASTMALL", "MP5 Ammo 3", "MP5 Ammo Pornstrom High Shelf"),
     ("EASTMALL", "MP5 Ammo 4", "Another MP5 Ammo Pornstrom High Shelf"),
+    ("EASTMALL", "Molotovs 3", "Molotovs on Top ATF-R-Us Backroom Shelf by Gate"),
+    ("EASTMALL", "Molotovs 4", "Molotovs in Middle of Top ATF-R-Us Backroom Shelf"),
+    ("EASTMALL", "Molotovs 5", "Molotovs on Top ATF-R-Us Backroom Shelf toward Napalm Ammo"),
     ("EASTMALL", "Napalm Ammo", "Napalm Ammo Backroom Shelves behind Lock"),
+    ("EASTMALL", "Napalm Ammo 2", "Napalm Ammo on Lower ATF-R-Us Backroom Shelf by Chainsaw"),
     ("EASTMALL", "Pistol 1", "Pistol ATF-R-Us"),
     ("EASTMALL", "Pistol 2", "More Pistol ATF-R-Us"),
     ("EASTMALL", "Pistol 3", "Even More Pistol ATF-R-Us"),
@@ -2249,6 +2290,7 @@ HINT_LABELS = [
     ("WESTMALL", "Health Pipe 4", "Health Pipe Queers Shelf"),
     ("WESTMALL", "Health Pipe 5", "Another Health Pipe Queers Shelf"),
     ("WESTMALL", "Health Pipe 6", "Health Pipe Pet Store Doghouse"),
+    ("WESTMALL", "Health Pipe 7", "Health Pipe by Register at Health Pipe Sign above Pet Store"),
     ("WESTMALL", "Hunting Rifle", "Hunting Rifle Hall in Planter Outside Pet Store"),
     ("WESTMALL", "Kevlar 1", "Kevlar Toy Store Backroom Table"),
     ("WESTMALL", "Kevlar 2", "Kevlar Vacant Store"),
@@ -2498,6 +2540,11 @@ HINT_LABELS = [
     ("FOREST", "MP5 Ammo 3", "MP5 Ammo Rocks near Christmas Tree"),
     ("FOREST", "Pizza 1", "Pizza Picnic right off Road"),
     ("FOREST", "Pizza 2", "Pizza Picnic near Christmas Tree"),
+    ("FOREST", "Pizza 3", "The Last Pizza by Dinner Plate near Christmas Tree"),
+    ("FOREST", "Pizza 4", "Pizza by Dinner Plate near Christmas Tree"),
+    ("FOREST", "Pizza 5", "Another Pizza by Dinner Plate near Christmas Tree"),
+    ("FOREST", "Pizza 6", "More Pizza by Dinner Plate near Christmas Tree"),
+    ("FOREST", "Pizza 7", "Even More Pizza by Dinner Plate near Christmas Tree"),
     ("FOREST", "Rifle Ammo 1", "Rifle Ammo on Rock near Road"),
     ("FOREST", "Rifle Ammo 2", "Rifle Ammo Central Rocks"),
     ("FOREST", "Rifle Ammo 3", "Rifle Ammo Central Rocks 2"),
@@ -2511,6 +2558,7 @@ HINT_LABELS = [
     ("FOREST", "Rifle Ammo 11", "Eighth Rifle Ammo High Cliff Above Christmas Tree"),
     ("FOREST", "Rifle Ammo 12", "Ninth Rifle Ammo High Cliff Above Christmas Tree"),
     ("FOREST", "Rifle Ammo 13", "The Last Rifle Ammo High Cliff Above Christmas Tree"),
+    ("FOREST", "Sawed-Off", "Sawed-Off above Canyon near Central Rocks"),
     ("FOREST", "Scythe", "Scythe Cliff above Christmas Tree"),
     ("FOREST", "Shears", "Shears on Rocks near Crashed Cars"),
     ("FOREST", "Sledgehammer", "Sledgehammer Cliff above Christmas Tree"),
@@ -2597,7 +2645,7 @@ HINT_LABELS = [
     ("BREWERY", "RocketCam", "RocketCam Top of Conveyor Shelf"),
     ("BREWERY", "Sawed-Off", "Sawed-Off Top of Conveyor Shelf"),
     ("BREWERY", "Scissors", "Scissors Storeroom close to Gimp Room"),
-    ("BREWERY", "Scythe", "Scythe Storeroom close to Gimp Room"),
+    ("BREWERY", "Scythe", "Scythe in Hallway with Pipes"),
     ("BREWERY", "Shears", "Shears Bottom of Spiral"),
     ("BREWERY", "Shocker", "Shocker Top of Conveyor Shelf"),
     ("BREWERY", "Shotgun", "Shotgun Crusher Room Floor"),
@@ -2678,7 +2726,7 @@ HINT_LABELS = [
     ("SUBURBS-4", "Kevlar 1", "Kevlar Lower House Closet"),
     ("SUBURBS-4", "Kevlar 2", "Kevlar Hidden Bedroom behind Bookcase"),
     ("SUBURBS-4", "Kevlar 3", "Kevlar Upper House Roof"),
-    ("SUBURBS-4", "Machete", "Machete Upper House Roof"),
+    ("SUBURBS-4", "Machete", "Machete behind Meat World Counter"),
     ("SUBURBS-4", "Machine Gun 1", "Machine Gun Redneck House Bed"),
     ("SUBURBS-4", "Machine Gun 2", "Machine Gun Hidden Bedroom behind Bookcase"),
     ("SUBURBS-4", "Machine Gun 3", "Another Machine Gun Hidden Bedroom behind Bookcase"),
@@ -2787,6 +2835,7 @@ HINT_LABELS = [
     ("SLAUGHTERHOUSE", "Medkit 2", "Medkit Crate Maze"),
     ("SLAUGHTERHOUSE", "Medkit 3", "Medkit Cold Storage behind Crates"),
     ("SLAUGHTERHOUSE", "Medkit 4", "Medkit Meathooks above Pallet"),
+    ("SLAUGHTERHOUSE", "Medkit 5", "Medkit by Wooden Crates below Upper Floor Pistols"),
     ("SLAUGHTERHOUSE", "Molotovs 1", "Molotovs Upper Floor behind Desk"),
     ("SLAUGHTERHOUSE", "Molotovs 2", "Another Molotovs Upper Floor behind Desk"),
     ("SLAUGHTERHOUSE", "MP5 1", "MP5 Processing Floor Crates"),
@@ -2811,6 +2860,7 @@ HINT_LABELS = [
 
     # Compound
     ("COMPOUND", "Bass Sniffer", "Bass Sniffer Burning Gym"),
+    ("COMPOUND", "Chainsaw", "Chainsaw at Tree by Hilltop Chain-Link Fence"),
     ("COMPOUND", "Cow Head", "Cow Head Compound Exterior Hills"),
     ("COMPOUND", "GaryHead", "Gary Autobiography Rafters"),
     ("COMPOUND", "Gas Can", "Gas Can Compound Kitchen"),
@@ -2884,6 +2934,14 @@ HINT_LABELS = [
     ("PARCELCENTER", "Scissors 2", "Scissors Behind Counter Shelves"),
     ("PARCELCENTER", "Shotgun", "Shotgun Closet"),
 
+    # Earl's Elephant Farm
+    ("PARADE", "Fast Food 1", "Fast Food by Lone Grill near Bleachers"),
+    ("PARADE", "Fast Food 2", "More Fast Food by Lone Grill near Bleachers"),
+    ("PARADE", "Fast Food 3", "Even More Fast Food by Lone Grill near Bleachers"),
+    ("PARADE", "Fast Food 4", "Another Fast Food by Lone Grill near Bleachers"),
+    ("PARADE", "Fast Food 5", "The Last Fast Food by Lone Grill near Bleachers"),
+    ("PARADE", "MP5", "MP5 at Corner Lamppost by Concrete Dock Wall"),
+    ("PARADE", "Sledgehammer", "Sledgehammer at Corner Lamppost by Concrete Dock Wall"),
     # Junkyard
     ("JUNKYARD", "Body Armor", "Body Armor Mannequin beside Cactus"),
     ("JUNKYARD", "DogTreatBox", "Dog Treat Box on Tire beside Wooden Fence"),
@@ -3016,6 +3074,7 @@ HINT_LABELS = [
     ("TORABORA", "Pizza 3", "Even More Pizza Exterior of Nuke Facility"),
     ("TORABORA", "Pizza 4", "Another Pizza Exterior of Nuke Facility"),
     ("TORABORA", "Pizza 5", "The Last Pizza Exterior of Nuke Facility"),
+    ("TORABORA", "Plague 1", "Second WMD in Mini-Nuke Crate"),
     ("TORABORA", "Plague 2", "WMD in Crate"),
     # This doesn't seem to be able to be collected.
     ("TORABORA", "PlagueAmmo 1", "Plague Ammo North Overlook"),
@@ -3067,6 +3126,7 @@ MAP_PREFIX = {
     "COMPOUND": "Compound",
     "PARCELCENTER": "Parcel Center",
     "JUNKYARD": "Junkyard",
+    "PARADE": "Earl's Elephant Farm",
 }
 
 # Named-cache uniques whose current AP name is "{prefix} - {label}".
@@ -3198,7 +3258,7 @@ def extra_scrounge_catalog() -> list[dict]:
     return out
 
 
-EXTRA_SCROUNGE_CATALOG = extra_scrounge_catalog()
+EXTRA_SCROUNGE_CATALOG = extra_scrounge_catalog() + ADDITIONAL_SCROUNGE_CATALOG
 
 # Authored hints use readable aliases as well as catalog item labels.
 # Match longest first: Dog Treat Box before Dog Treat, Glock Ammo before Glock.

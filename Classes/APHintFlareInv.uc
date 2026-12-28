@@ -3,7 +3,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 class APHintFlareInv extends P2PowerupInv;
 
-#exec Texture Import File=Textures\APHintFlare.tga Name=APHintFlare Mips=Off ALPHA=1 DXT=5
+#exec Texture Import File=Textures\APHintFlare.tga Name=APHintFlareIcon Mips=Off ALPHA=1 DXT=5
 #exec AUDIO IMPORT FILE="Sounds\flare_detonator_launch.wav" NAME=FlareDetonatorLaunch
 
 state Activated
@@ -22,12 +22,12 @@ Begin:
 defaultproperties
 {
 	PickupClass=class'Archipelago.APHintFlarePickup'
-	Icon=Texture'Archipelago.APHintFlare'
+	Icon=Texture'Archipelago.APHintFlareIcon'
 	InventoryGroup=103
 	GroupOffset=96
 	PowerupName="Hint Flare"
 	PowerupDesc="Fires a harmless flare rocket straight up from every AP token on this map."
-	bCanThrow=false
+	bCanThrow=true
 	bCannotBeStolen=true
 	MaxAmount=20
 	Amount=0
