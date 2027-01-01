@@ -12,6 +12,7 @@ class APGameInfo extends GameSinglePlayer;
 #exec Texture Import File=Textures\APLogoGrey.tga Name=APLogoGrey Mips=Off ALPHA=1 DXT=5
 #exec Texture Import File=Textures\APMenuLogo.tga Name=APMenuLogo Mips=Off ALPHA=1 DXT=5
 
+var bool bOnWeekendMap, bWarpTravel, bLaunchingWeekend;
 var config string CompanionHost;
 var config int CompanionPort;
 var config string APServer;
@@ -96,7 +97,8 @@ var int VHintCount;
 var string GreyBlob;
 var array<string> GreyBlobs;
 const RecCheckCap = 800;
-const RecBlobPartCap = 128;
+const RecBlobPartCap = 192;
+const CatalogLimit = 6144;
 const RecBlobLenCap = 960;
 var int APTrackerInLogic;
 var int APTrackerLeft;
@@ -122,12 +124,86 @@ var float StartDayReloadAt;
 var bool bDeathFromLink;
 
 ///////////////////////////////////////////////////////////////////////////////
+// Use the incoming level URL. GetURLMap can still refer to the previous map in PostTravel.
+
+event InitGame(out string Options, out string Error)
+{
+    local int ChapterIndex;
+    ChapterIndex = class'APWeekend'.static.Chapter(Level.GetLocalURL());
+    bOnWeekendMap = ChapterIndex >= 0;
+    if (bOnWeekendMap)
+    {
+        Days.Length = 7;
+        Days[5] = class'AWGameSP'.default.Days[0];
+        Days[6] = class'AWGameSP'.default.Days[1];
+        MapScreenClassName = "Archipelago.APWeekendMap";
+    }
+    Super.InitGame(Options, Error);
+}
+
+function int WeekendDay() { return 5 + int(class'APWeekend'.static.Chapter(Level.GetLocalURL()) >= 5); }
+function bool IsWeekend() { return bOnWeekendMap; }
+function bool WeekendGame() { return bOnWeekendMap || (APState() != None && APState().CampaignMode != 0); }
+function bool WeekendOnlyGame() { return APState() != None && APState().CampaignMode == 1; }
+
+function bool IsMissionKey(string U)
+{
+    local int i;
+    for (i=0; i<class'APWeekend'.default.MissionCount; i++)
+        if (U ~= class'APWeekend'.static.CheckKey(i)) return true;
+    return false;
+}
+
+function bool MissionOpen(int i)
+{
+    return WeekendGame() && i >= 0 && i < class'APWeekend'.default.MissionCount
+        && (i == 0 || IsUnlocked("MISSION:"$i) || HasRecordedCheck(class'APWeekend'.static.CheckKey(i)));
+}
+
+function bool WeekendFinished()
+{
+    return class'APWeekend'.static.CountDone(WeekendMask()) == class'APWeekend'.default.MissionCount;
+}
+
+function int ChapterTokens(int ChapterIndex)
+{
+    local int i, N;
+    if (!bCheckedSyncReady || bMapTokDirty) return -1;
+    for (i=0; i<MapTokK.Length; i++)
+        if (class'APWeekend'.static.Chapter(MapTokK[i]) == ChapterIndex)
+            N += MapTokN[i];
+    return N;
+}
+
+function EnsureWeekendMap(P2Pawn Dude)
+{
+    if (Dude != None && Dude.FindInventoryType(class'MapInv') == None)
+        Dude.CreateInventory("Inventory.MapInv");
+}
+
 event PostTravel(P2Pawn PlayerPawn)
 {
 	local P2Player P;
 	local APGameState GS;
 
 	Super.PostTravel(PlayerPawn);
+    if (bOnWeekendMap)
+    {
+        GS = APState();
+        if (GS != None)
+        {
+            GS.CurrentDay = WeekendDay();
+            GS.bIsApocalypse = false;
+            GS.bFirstLevelOfDay = false;
+            GS.bForceMap = false;
+        }
+        EnsureBridge();
+        EnsureWeekendMap(PlayerPawn);
+        SwapStatsClipboard(PlayerPawn);
+        GiveTimeWarp(PlayerPawn);
+        RequestCatchUp();
+        return;
+    }
 	RepairRecBlobs();
 	RestoreSavedErrandChecks();
 	if (IsIntroMap())
@@ -1760,7 +1836,8 @@ function bool MustWalkHomeApocalypse()
 {
 	// Check the errands even before the riot starts, including a warp
 	// that was armed or thrown before the final check arrived.
-	return (TheGameState != None && TheGameState.bIsApocalypse) || AllErrandsRecorded();
+	if (bOnWeekendMap || WeekendOnlyGame() || (WeekendGame() && !WeekendFinished())) return false;
+    return (TheGameState != None && TheGameState.bIsApocalypse) || AllErrandsRecorded();
 }
 
 function string TimeWarpBlockedReason()
@@ -1808,7 +1885,8 @@ function bool ShouldRunApocalypse()
 {
 	// AP can replay Home before this save reaches the trailer. Only the
 	// local ending sequence should stop the riot once all 19 checks are in.
-	if (TheGameState == None || bEndingWeek || !AllErrandsRecorded())
+	if (bOnWeekendMap || WeekendOnlyGame() || TheGameState == None || bEndingWeek || !AllErrandsRecorded()
+        || (WeekendGame() && !WeekendFinished()))
 		return false;
 	return !IsIntroMap() && !IsMainMenuMap() && !IsFinishedDayMap()
 		&& !(MapKey() ~= "Credits");
@@ -2638,9 +2716,15 @@ event Tick(float DeltaTime)
 	TickPissTrap();
 	TickPissRealism();
 	TickMapTokCounts();
-	TickStartDayReload();
+	if (WeekendOnlyGame() && !bOnWeekendMap && !bLaunchingWeekend && bCheckedSyncReady
+        && MapKey() ~= "SUBURBS-3" && GetPlayer() != None && GetPlayer().Pawn != None && !DifficultyLocked())
+    {
+        bLaunchingWeekend = true;
+        SendPlayerTo(GetPlayer(), "Hospital.fuk");
+    }
+    if (!WeekendOnlyGame() && !bOnWeekendMap) TickStartDayReload();
 	TickClientGate();
-	TickBKTime(DeltaTime);
+	if (!bOnWeekendMap && !WeekendOnlyGame()) TickBKTime(DeltaTime);
 }
 
 function vector FloorNear(vector Loc)
@@ -3013,7 +3097,16 @@ function UnlockItem(string ClassName)
 	if (GS != None)
 		GS.AddUnlock(ClassName);
 
-	if (Left(ClassName, 4) ~= "DAY:")
+	if (Left(ClassName, 8) ~= "MISSION:")
+    {
+        if (bNew && MissionOpen(int(Mid(ClassName,8))))
+        {
+            ShowAPMessage("Mission: "$class'APWeekend'.default.Mission[int(Mid(ClassName,8))]);
+            PlayAPSound(true);
+        }
+        return;
+    }
+    if (Left(ClassName, 4) ~= "DAY:")
 	{
 		if (bNew)
 		{
@@ -3597,7 +3690,10 @@ function bool WantStartDayWait()
 
 function bool IsDayUnlocked(int Day)
 {
-	if (Day == StartDayIndex())
+	if (Day == 5 || Day == 6)
+        return WeekendGame();
+    if (WeekendOnlyGame()) return false;
+    if (Day == StartDayIndex())
 		return true;
 	if (Day <= 0)
 		return IsUnlocked("DAY:Monday");
@@ -3646,7 +3742,7 @@ function ApplyStartDay()
 	if (IsIntroMap() || IsCinematic() || IsMainMenuMap())
 		return;
 	GS = APState();
-	if (GS == None || !GS.bGotStartDay)
+	if (bOnWeekendMap || GS == None || !GS.bGotStartDay)
 		return;
 	if (GS.bStartDayApplied)
 		return;
@@ -4644,6 +4740,14 @@ function string CurrentLevelURL()
 	return S;
 }
 
+function bool QueueMission(int i)
+{
+    if (!MissionOpen(i) || TimeWarpBlockedReason() != "") return false;
+    ArmTimeWarpTravel(5 + int(i >= class'APWeekend'.default.SundayStart),
+        class'APWeekend'.static.EntryURL(i), class'APWeekend'.default.Mission[i], false);
+    return true;
+}
+
 function bool QueueDayWarp(int Day, int DestSlot)
 {
 	local string Blocked, URL, Label;
@@ -4798,8 +4902,9 @@ function CommitTimeWarp(int Day, string URL, string Label, bool bShowMap)
 		if (Inv != None)
 			Inv.ClearArm();
 	}
-	TheGameState.CurrentDay = Day;
-	TheGameState.bChangeDayPostTravel = false;
+	// The weekend day is installed by the destination's PostTravel.
+    if (Day < 5) TheGameState.CurrentDay = Day;
+    TheGameState.bChangeDayPostTravel = false;
 	TheGameState.bFirstLevelOfDay = false;
 	NextGlowUpdate = 0;
 	if (APState() != None)
@@ -4812,7 +4917,9 @@ function CommitTimeWarp(int Day, string URL, string Label, bool bShowMap)
 	else
 		ShowAPMessage("Warping to "$Label$" ("$DayName$").");
 	NoteTimeWarpUse();
+	bWarpTravel = true;
 	SendPlayerTo(P, URL);
+	bWarpTravel = false;
 }
 
 function bool BeginTimeWarp(int Day)
@@ -5021,9 +5128,43 @@ function string ClipboardPetition()
 	return "";
 }
 
+function int WeekendMask()
+{
+	local int i, Mask;
+	if (APState() == None || APState().CampaignMode == 0)
+		return 0;
+	for (i = 0; i < class'APWeekend'.default.MissionCount; i++)
+		if (HasRecordedCheck(class'APWeekend'.static.CheckKey(i)))
+			Mask = Mask | (1 << i);
+	return Mask;
+}
+
+// Display only. Never feed weekend missions into the Friday riot trigger.
+function CampaignProgress(out int Done, out int Total)
+{
+	local APGameState S;
+	S = APState();
+	Done = 0;
+	Total = 0;
+	if (S == None || S.CampaignMode != 1)
+	{
+		Done = CountCampaignErrandsDone();
+		Total = CountCampaignErrandsTotal();
+	}
+	if (S != None && S.CampaignMode != 0)
+	{
+		Done += class'APWeekend'.static.CountDone(WeekendMask());
+		Total += class'APWeekend'.default.MissionCount;
+	}
+}
+
 function string ClipboardWeek()
 {
-	return CountCampaignErrandsDone()$" / "$CountCampaignErrandsTotal()$" errands";
+	local int Done, Total;
+	CampaignProgress(Done, Total);
+	if (APState() != None && APState().CampaignMode != 0)
+		return Done$" / "$Total$" tasks";
+	return Done$" / "$Total$" errands";
 }
 
 function SetTrackerCounts(int InLogic, int Left, optional int ErrandLogic)
@@ -5047,7 +5188,7 @@ function int CountCampaignErrandsDone()
 	local int d, e, N;
 	local string U, Seen;
 
-	for (d = 0; d < Days.Length; d++)
+	for (d = 0; d < Days.Length && d < 5; d++)
 	{
 		if (Days[d] == None)
 			continue;
@@ -5071,7 +5212,7 @@ function int CountCampaignErrandsTotal()
 	local int d, e, N;
 	local string U, Seen;
 
-	for (d = 0; d < Days.Length; d++)
+	for (d = 0; d < Days.Length && d < 5; d++)
 	{
 		if (Days[d] == None)
 			continue;
@@ -5711,7 +5852,7 @@ function AtPlayerHouse(P2Player p2p, optional bool bForce)
 
 	if (bEndingWeek)
 		return;
-	if (AllErrandsRecorded())
+	if (AllErrandsRecorded() && (!WeekendGame() || WeekendFinished()))
 	{
 		// SendCheck can synchronously call MaybeStartApocalypse. Keep it
 		// and the world poll from restarting the riot during the ending.
@@ -5876,7 +6017,7 @@ function ReapplyUnlocks(P2Pawn Dude)
 		n = 200;
 	for (i = 0; i < n; i++)
 	{
-		if (Left(GS.Unlocks[i], 4) ~= "DAY:" || Left(GS.Unlocks[i], 5) ~= "AREA:"
+		if (Left(GS.Unlocks[i],8) ~= "MISSION:" || Left(GS.Unlocks[i], 4) ~= "DAY:" || Left(GS.Unlocks[i], 5) ~= "AREA:"
 			|| Left(GS.Unlocks[i], 7) ~= "ERRAND:" || Left(GS.Unlocks[i], 5) ~= "WARP:")
 			continue;
 		TryGiveAPItem(GS.Unlocks[i], 0, true);
@@ -5935,7 +6076,15 @@ function SetOption(string Key, int Value)
 		return;
 	On = (Value != 0);
 	GS.bGotOptions = true;
-	if (Key ~= "CLINIC")
+	if (Key ~= "CAMPAIGN")
+	{
+		if (Value >= 0 && Value <= 2 && GS.CampaignMode != Value)
+		{
+			GS.CampaignMode = Value;
+			CheckRevision++;
+		}
+	}
+	else if (Key ~= "CLINIC")
 		GS.bClinicAlways = true;
 	else if (Key ~= "WEAPONS")
 		GS.bShuffleWeapons = On;
@@ -6305,7 +6454,7 @@ function bool IsWaitingForAPClient()
 		MarkClientGateDone();
 		return false;
 	}
-	if (HasStarterErrand())
+	if (WeekendOnlyGame() || HasStarterErrand())
 	{
 		MarkClientGateDone();
 		return false;
@@ -6897,6 +7046,45 @@ function ApplyAreaLocks()
 	}
 }
 
+function SendPlayerTo(PlayerController Player, string URL, optional bool bMaybePawnless)
+{
+    local int i, Next;
+    if (bOnWeekendMap && !bWarpTravel && APState() != None && APState().CampaignMode != 0)
+    {
+        i = class'APWeekend'.static.ClearedChapter(MapKey(), URL);
+        if (i >= 0 && MissionOpen(i))
+        {
+            if (i == 2 && class'APWeekend'.static.MapLeaf(URL) == "MOVIEPIGEONS")
+                URL = class'APWeekend'.static.EntryURL(3);
+            if (!HasRecordedCheck(class'APWeekend'.static.CheckKey(i)))
+                SendCheck(class'APWeekend'.static.CheckKey(i));
+            Next = i + 1;
+            if (WeekendOnlyGame() && WeekendFinished())
+            {
+                SendGoal();
+                URL = "MovieOutro";
+            }
+            else if (!MissionOpen(Next))
+            {
+                // Never enter a locked chapter through its preceding exit.
+                for (Next=0; Next<class'APWeekend'.default.MissionCount; Next++)
+                    if (MissionOpen(Next) && !HasRecordedCheck(class'APWeekend'.static.CheckKey(Next)))
+                        break;
+                if (Next < class'APWeekend'.default.MissionCount)
+                    URL = class'APWeekend'.static.EntryURL(Next);
+                else if (WeekendOnlyGame())
+                    URL = "Hospital";
+                else
+                {
+                    URL = "suburbs-3";
+                    TheGameState.CurrentDay = StartDayIndex();
+                }
+            }
+        }
+    }
+    Super.SendPlayerTo(Player, URL, bMaybePawnless);
+}
+
 function SendPlayer(PlayerController aPlayer, string URL)
 {
 	if (!AllowTravelURL(URL))
@@ -7156,6 +7344,7 @@ function ReportMapEntry()
 	local string K, V;
 	local APGameState GS;
 
+	if (bOnWeekendMap || WeekendOnlyGame()) return;
 	K = MapKey();
 	if (K == "")
 		return;
@@ -7366,8 +7555,8 @@ function NoteCatalogCheck(string UniqueName)
 	if (bMapTokDirty || UniqueName == "")
 		return;
 	n = CatU.Length;
-	if (n > 4000)
-		n = 4000;
+	if (n > CatalogLimit)
+		n = CatalogLimit;
 	for (i = 0; i < n; i++)
 	{
 		if (CatU[i] ~= UniqueName)
@@ -7386,8 +7575,8 @@ function TickMapTokCounts()
 	if (!bMapTokDirty || !bCheckedSyncReady)
 		return;
 	n = CatU.Length;
-	if (n > 4000)
-		n = 4000;
+	if (n > CatalogLimit)
+		n = CatalogLimit;
 	added = 0;
 	while (MapTokScan < n && added < 80)
 	{
@@ -7444,8 +7633,7 @@ function SetMapTokenDay(string K, int D)
 		return;
 	if (D < 0)
 		D = 0;
-	if (D > 4)
-		D = 4;
+	if (D > 6) return;
 	for (i = 0; i < GS.TokenMapK.Length; i++)
 	{
 		if (GS.TokenMapK[i] ~= K)
@@ -7506,7 +7694,8 @@ function int HuntDayForKey(string K)
 
 function bool IsHuntUnlocked(optional string K)
 {
-	local int D;
+    local int D;
+    if (bOnWeekendMap) return IsMapTokenOpen(K);
 
 	if (K == "")
 		K = MapKey();
@@ -7524,7 +7713,12 @@ function bool IsHuntUnlocked(optional string K)
 
 function bool IsMapTokenOpen(optional string K)
 {
-	local int D, Today;
+    local int D, Today;
+    if (bOnWeekendMap)
+    {
+        if (K == "") K = MapKey();
+        return MissionOpen(class'APWeekend'.static.Chapter(K)) && HuntDayForKey(K) >= 0;
+    }
 
 	if (K == "")
 		K = MapKey();
@@ -7905,7 +8099,7 @@ function AddScroungeCatalog(string UniqueName, string Cls, string MapK, int X, i
 	n = CatU.Length;
 	if (n > 0 && CatU[n - 1] ~= UniqueName)
 		return;
-	if (n > 4000)
+	if (n >= CatalogLimit)
 		return;
 	CatU[n] = UniqueName;
 	CatCls[n] = Cls;
@@ -8613,8 +8807,8 @@ function bool ListHasUnique(out array<string> List, string U)
 	if (U == "")
 		return false;
 	n = List.Length;
-	if (n > 4000)
-		n = 4000;
+	if (n > CatalogLimit)
+		n = CatalogLimit;
 	for (i = 0; i < n; i++)
 		if (List[i] ~= U)
 			return true;
@@ -8625,7 +8819,7 @@ function RememberUnique(out array<string> List, string U)
 {
 	if (U == "" || ListHasUnique(List, U))
 		return;
-	if (List.Length >= 4000)
+	if (List.Length >= CatalogLimit)
 		return;
 	List[List.Length] = U;
 }
@@ -8756,7 +8950,23 @@ function Pickup ConvertToAPToken(Pickup Item, optional string ForcedUnique)
 // can cross a wall, the Weed Room ceiling or the side of the Clinic dumpster.
 function bool FixedTokenSpot(string U, out vector Spot)
 {
-	if (U ~= "SC_GREENBELT2_DogTreatBoxPickup_01")
+	// AW Hospital: aisle side of the boxes on the west face of the shelf.
+	if (U ~= "SC_AW_HOSPITAL_MedKitPickup36")
+		Spot = vect(1230,2550,548);
+	else if (U ~= "SC_AW_HOSPITAL_MedKitPickup42")
+		Spot = vect(1168,2636,548);
+	// Lower Paradise II: the source heads are outside the playable area.
+	// Use the lower passage near the food and the eastern walkway.
+	else if (U ~= "SC_AW_LOWERPARADISE2_GaryHeadPickup1")
+		Spot = vect(-4240,-7827,-1744);
+	else if (U ~= "SC_AW_LOWERPARADISE2_GaryHeadPickup2")
+		Spot = vect(2479,-6785,-1112);
+	// Publisher Offices: in front of the cabinet and inside the vault.
+	else if (U ~= "SC_AW_GAYFISH_FastFoodPickup9")
+		Spot = vect(7952,-4378,-153);
+	else if (U ~= "SC_AW_GAYFISH_MoneyPickup14")
+		Spot = vect(22142,-2732,486);
+	else if (U ~= "SC_GREENBELT2_DogTreatBoxPickup_01")
 		Spot = vect(-3092,903,-1809);
 	else if (U ~= "SC_GREENBELT2_FastFoodPickup_01")
 		Spot = vect(-3092,988,-1809);
@@ -10572,8 +10782,23 @@ function PollWorldChecks()
 	local APGameState GS;
 
 	if (IsIntroMap())
-		return;
-	// The errand map can be up when the last check is recorded, and Meat
+        return;
+    if (bOnWeekendMap)
+    {
+        if (GetPlayer() != None) Dude = P2Pawn(GetPlayer().Pawn);
+        EnsureWeekendMap(Dude);
+        if (bNeedStripCollected && Dude != None)
+        {
+            bNeedStripCollected = false;
+            RemoveCollectedWorldPickups();
+            ReapplyUnlocks(Dude);
+        }
+        UpdateCheckGlows();
+        TickCatRainTrap();
+        TickPissTrap();
+        return;
+    }
+    // The errand map can be up when the last check is recorded, and Meat
 	// World has no apocalypse trigger to finish the job on the way out.
 	MaybeStartApocalypse();
 	GS = APState();

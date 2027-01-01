@@ -6,6 +6,7 @@ are reachable with the items you currently hold, without Universal Tracker.
 
 from __future__ import annotations
 
+from . import weekend
 from .data import (
     DAYS,
     MAPS,
@@ -63,6 +64,8 @@ def dad_reachable(items: set[str], start_day: int = 0) -> bool:
 
 
 def location_in_logic(name: str, items: set[str], map_days=None, start_day: int = 0) -> bool:
+    if name in weekend.BY_NAME:
+        return weekend.UNLOCKS[weekend.BY_NAME[name]["chapter"]] in items
     tagged_day = hunt_day_index(name)
     name = strip_hunt_day(name)
     meta = _meta().get(name)
@@ -132,7 +135,9 @@ def in_logic_rows(ctx) -> list[tuple[int, str]]:
         if not name or not location_in_logic(name, items, map_days, start_day):
             continue
         tagged = hunt_day_index(name)
-        if tagged is not None:
+        if name in weekend.BY_NAME:
+            day = weekend.BY_NAME[name]["day"]
+        elif tagged is not None:
             day = tagged
         else:
             meta = _meta().get(strip_hunt_day(name))

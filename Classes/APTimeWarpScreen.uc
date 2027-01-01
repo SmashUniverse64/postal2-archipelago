@@ -22,8 +22,10 @@ function RenderScreen(canvas Canvas)
 	if (!bEnableRender)
 		return;
 	DrawWarpBackground(Canvas);
-	if (MenuPage == 1)
-		RenderDestPage(Canvas);
+	if (MenuPage >= 2)
+        RenderChapterPage(Canvas);
+    else if (MenuPage == 1)
+        RenderDestPage(Canvas);
 	else
 		RenderDayPage(Canvas);
 }
@@ -48,7 +50,7 @@ function RenderDayPage(canvas Canvas)
 		"TIME WARP", 1, false, EJ_Left);
 	sy += INC_Y * 1.5;
 
-	for (d = 0; d < 5; d++)
+	for (d = 0; d < 5 && !G.WeekendOnlyGame(); d++)
 	{
 		Line = G.TimeWarpDayLine(d);
 		MyFont.DrawTextEx(Canvas, NearestFourByThree, OffsetX + (sxl * NearestFourByThree), sy * Canvas.ClipY,
@@ -64,7 +66,7 @@ function RenderDayPage(canvas Canvas)
 		sy += INC_Y * 0.3;
 	}
 
-	Line = G.TimeWarpPetitionLine();
+	if (!G.WeekendOnlyGame()) Line = G.TimeWarpPetitionLine();
 	if (Line != "")
 	{
 		sy += INC_Y * 0.4;
@@ -76,6 +78,14 @@ function RenderDayPage(canvas Canvas)
 	}
 
 	sy += INC_Y * 0.5;
+    if (G.WeekendGame())
+    {
+        Line = "6  Saturday     7  Sunday";
+        if (!G.WeekendOnlyGame()) Line = Line $ "     8  Story maps";
+        MyFont.DrawTextEx(Canvas,NearestFourByThree,OffsetX+sxl*NearestFourByThree,sy*Canvas.ClipY,
+            Line,0,false,EJ_Left);
+        return;
+    }
 	MyFont.DrawTextEx(Canvas, NearestFourByThree, OffsetX + (sxl * NearestFourByThree), sy * Canvas.ClipY,
 		"STORY MAPS", 0, false, EJ_Left);
 	sy += INC_Y;
@@ -100,6 +110,43 @@ function RenderDayPage(canvas Canvas)
 	sy += INC_Y * 0.4;
 	MyFont.DrawTextEx(Canvas, NearestFourByThree, OffsetX + (sxl * NearestFourByThree), sy * Canvas.ClipY,
 		"1-5 pick a day, then a warp point. 6-9 and 0 story maps. Esc cancels.", 0, false, EJ_Left);
+}
+
+function RenderChapterPage(Canvas C)
+{
+    local APGameInfo G;
+    local int i, First, Last, Slot, N;
+    local string Line;
+    local float W, X, Y;
+
+    G = APGameInfo(GetGameSingle());
+    if (G == None || MyFont == None) return;
+    W = GetPlayer().GetFourByThreeResolution(C);
+    X = (C.ClipX - W)*0.5 + LEFT_START_X*W;
+    Y = START_Y;
+    if (MenuPage == 2) { Line="SATURDAY"; Last=5; }
+    else if (MenuPage == 3) { Line="SUNDAY"; First=5; Last=13; }
+    else { Line="STORY MAPS"; First=6; Last=11; }
+    MyFont.DrawTextEx(C,W,X,Y*C.ClipY,Line,1,false,EJ_Left);
+    for (i=First; i<Last; i++)
+    {
+        if (MenuPage == 4) Line = G.TimeWarpStoryLine(i%10);
+        else
+        {
+            Slot = i-First+1;
+            Line = string(Slot)$"  "$class'APWeekend'.default.Mission[i];
+            if (!G.MissionOpen(i)) Line = Line $ "  LOCKED";
+            else
+            {
+                if (G.HasRecordedCheck(class'APWeekend'.static.CheckKey(i))) Line = Line $ "  done";
+                N = G.ChapterTokens(i);
+                if (N >= 0) Line = Line $ "  (" $ N $ " left)";
+            }
+        }
+        Y += INC_Y*1.4;
+        MyFont.DrawTextEx(C,W,X,Y*C.ClipY,Line,0,false,EJ_Left);
+    }
+    MyFont.DrawTextEx(C,W,X,(Y+2*INC_Y)*C.ClipY,"Esc to go back",0,false,EJ_Left);
 }
 
 function RenderDestPage(canvas Canvas)
@@ -177,8 +224,43 @@ function DrawWarpBackground(canvas Canvas)
 
 function bool KeyEvent(out EInputKey Key, out EInputAction Action, float Delta)
 {
-	if (Action != IST_Press)
-		return false;
+	local APGameInfo G;
+    local int Index;
+    if (Action != IST_Press) return false;
+    G = APGameInfo(GetGameSingle());
+    if (G == None) return false;
+    if (MenuPage >= 2)
+    {
+        if (Key == IK_Escape) { MenuPage=0; return true; }
+        if (Key == IK_0 || Key == IK_NumPad0) Index = 0;
+        else if (Key == IK_1 || Key == IK_NumPad1) Index = 1;
+        else if (Key == IK_2 || Key == IK_NumPad2) Index = 2;
+        else if (Key == IK_3 || Key == IK_NumPad3) Index = 3;
+        else if (Key == IK_4 || Key == IK_NumPad4) Index = 4;
+        else if (Key == IK_5 || Key == IK_NumPad5) Index = 5;
+        else if (Key == IK_6 || Key == IK_NumPad6) Index = 6;
+        else if (Key == IK_7 || Key == IK_NumPad7) Index = 7;
+        else if (Key == IK_8 || Key == IK_NumPad8) Index = 8;
+        else if (Key == IK_9 || Key == IK_NumPad9) Index = 9;
+        else return false;
+        if (MenuPage == 4)
+        {
+            if (Index == 0 || Index >= 6) return TryWarpStory(Index);
+            return true;
+        }
+        if (Index < 1 || Index > 8 || (MenuPage == 2 && Index > 5)) return true;
+        if (MenuPage == 3) Index += 5;
+        if (G.QueueMission(Index-1)) bPlayerWantsToEnd = true;
+        return true;
+    }
+    if (MenuPage == 0 && G.WeekendGame())
+    {
+        if (Key == IK_6 || Key == IK_NumPad6) { MenuPage=2; return true; }
+        if (Key == IK_7 || Key == IK_NumPad7) { MenuPage=3; return true; }
+        if (!G.WeekendOnlyGame() && (Key == IK_8 || Key == IK_NumPad8)) { MenuPage=4; return true; }
+        if (Key == IK_8 || Key == IK_NumPad8 || Key == IK_9 || Key == IK_NumPad9
+            || Key == IK_0 || Key == IK_NumPad0) return true;
+    }
 	if (MenuPage == 1)
 	{
 		if (Key == IK_Escape)

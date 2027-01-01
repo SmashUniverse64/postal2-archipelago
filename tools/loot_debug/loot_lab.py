@@ -247,10 +247,10 @@ def select_map(maps):
 def select_day(m):
     print('Test hunt:',DAYS[m['hunt']],'/ Override starts ON.')
     while True:
-        choice = input('1 Mon, 2 Tue, 3 Wed, 4 Thu, 5 Fri, Enter for test hunt > ').strip()
+        choice = input(', '.join(f'{i} {d}' for i, d in enumerate(DAYS, 1)) + ', Enter for test hunt > ').strip()
         if not choice:
             return m['hunt']
-        if choice in ('1','2','3','4','5'):
+        if choice.isdigit() and 1 <= int(choice) <= len(DAYS):
             return int(choice)-1
 
 def review(folder,maps):
@@ -303,6 +303,9 @@ def review(folder,maps):
             return None
 
 def main():
+    maps = json.loads((HERE/'catalog.json').read_text(encoding='utf-8'))
+    if 'HOSPITAL' in maps:
+        DAYS[:] = ['Saturday', 'Sunday']
     parser = argparse.ArgumentParser(description=__doc__)
     default_editor = next((p for p in HERE.parents if (p/'System/Postal2.exe').is_file()),
                           Path(r'E:\SteamLibrary\steamapps\common\POSTAL2Editor'))
@@ -310,7 +313,7 @@ def main():
     parser.add_argument('--scan',action='store_true')
     parser.add_argument('--all-days',action='store_true')
     parser.add_argument('--map',type=str.upper)
-    parser.add_argument('--day',type=int,choices=range(1,6))
+    parser.add_argument('--day',type=int,choices=range(1,len(DAYS)+1))
     parser.add_argument('--inspect')
     parser.add_argument('--reports',type=Path,default=HERE/'Reports')
     args = parser.parse_args()
@@ -319,7 +322,6 @@ def main():
         parser.error('Set POSTAL2_EDITOR or pass --editor with the POSTAL2Editor directory.')
     if not (HERE/'catalog.json').is_file() or not (HERE/'LootLab.u').is_file():
         parser.error('Launch from the built Loot Lab folder in dist, or run build.py first.')
-    maps = json.loads((HERE/'catalog.json').read_text(encoding='utf-8'))
     if args.map and args.map not in maps:
         parser.error('Unknown map. Choose '+', '.join(maps))
     if args.day and not args.map or args.inspect and not args.map:

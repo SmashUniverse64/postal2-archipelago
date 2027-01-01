@@ -6,6 +6,7 @@ import math
 import re
 from collections import defaultdict
 
+from . import weekend
 from .catalog import ADDITIONAL_SCROUNGE_CATALOG, SCROUNGE_CATALOG
 from .hint_names import EXTRA_SCROUNGE_CATALOG, apply_hint_names
 
@@ -656,6 +657,10 @@ TORA_UNIQUES = (
     "ToraRadar", "ToraCatnip",
 )
 
+# Append so all 1.2 item IDs stay fixed. Only weekend campaigns place these.
+ITEMS.extend(dict(name=name, classification="progression", count=1, grant=f"MISSION:{index}")
+             for index, name in enumerate(weekend.UNLOCKS))
+
 # YAML Traps choices. Each one is still placed ITEMS[].count times.
 # true/false in an older YAML means all of these, or none.
 TRAP_NAMES = (
@@ -789,11 +794,12 @@ def location_name_to_id():
                 ids[variant] = BASE_ID + len(ids) + 1
     for name in appended:
         ids[name] = BASE_ID + len(ids) + 1
+    ids.update({e["name"]: e["id"] for e in weekend.LOCATIONS})
     return ids
 
 
 def location_unique_to_name():
-    return {loc["unique"]: loc["name"] for loc in LOCATIONS}
+    return {loc["unique"]: loc["name"] for loc in (*LOCATIONS, *weekend.LOCATIONS)}
 
 
 def name_to_unique_lookup() -> dict[str, str]:
@@ -805,6 +811,7 @@ def name_to_unique_lookup() -> dict[str, str]:
             continue
         for day in range(5):
             out[with_hunt_day(loc["name"], day)] = loc["unique"]
+    out.update({e["name"]: e["unique"] for e in weekend.LOCATIONS})
     return out
 
 
@@ -1115,7 +1122,7 @@ BLOCKED_SCROUNGE_UNIQUES = BLOCKED_SCROUNGE_UNIQUES | frozenset(
 )
 
 
-TOKEN_UNIQUE_TO_MAP = {}
+TOKEN_UNIQUE_TO_MAP = {e["unique"]: e["map"] for e in weekend.PILES}
 for _e in SCROUNGE_CATALOG:
     TOKEN_UNIQUE_TO_MAP[_e["unique"]] = _e["map"]
 for _e in EXTRA_SCROUNGE_CATALOG:

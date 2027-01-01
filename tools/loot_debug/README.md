@@ -5,6 +5,10 @@ a temporary game directory, and a separate debug package. The normal mod, key bi
 and saves stay in place. No seed, AP client or server is needed. The debug game
 suppresses the bridge, and the private package has the AP socket open call disabled.
 
+## Apocalypse Weekend edition
+
+The weekend build includes every candidate, including pickups held back from seed generation. Each map has a fixed day. Press Enter to use it, or use 1 for Saturday and 2 for Sunday. The weekday examples below apply to the base game lab. Lower Paradise III disables NPCs only in automatic scans because of the engine startup loop limit. Manual mode keeps NPCs and may hit that limit.
+
 ## Start here
 
 1. Extract the entire ZIP into a writable folder. Keep `LootLab.u` and `catalog.json`

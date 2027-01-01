@@ -43,9 +43,25 @@ def catalog():
                        rows=sorted(entries, key=lambda r:r['key']))
     return maps
 
-def code(maps):
+def weekend_catalog():
+    aw = importlib.import_module(scan_pickups.load_data().__package__ + '.weekend')
+    maps = {}
+    for e in aw.catalog():
+        key, day = e['map'], e['day'] - 5
+        m = maps.setdefault(key, dict(name=aw.MAP_LABEL[key], days=[day], hunt=day, rows=[]))
+        m['rows'].append(dict(key=e['unique'], cls=e['cls'], hint=e['name'].split(' - ',1)[1],
+                              days=[day], xyz=[e[a] for a in 'xyz']))
+    return maps
+
+def code(maps, weekend=False):
     # UE2 bytecode has 16-bit branch offsets. Only generate/load the current map.
     result = ['class APLootLab extends APDebugGame;']
+    if weekend:
+        result += ['function int WeekendDay() { return Super.WeekendDay()-5; }',
+                   'function bool MissionOpen(int i) { return i >= 0; }',
+                   'function bool IsWeekend() { return true; }',
+                   'function bool WeekendOnlyGame() { return true; }',
+                   'function bool WeekendGame() { return true; }']
     dispatch = ['function LoadMapLoot(string K)', '{']
     for i, (k, m) in enumerate(maps.items()):
         dispatch.append(f'    if (K ~= "{k}") {{ Hunt = {m["hunt"]}; Load{i}(); return; }}')
@@ -57,8 +73,8 @@ def code(maps):
         result.append('}')
     return '\n'.join(result + dispatch + ['}', ''])
 
-def build(editor, root, dest):
-    maps = catalog()
+def build(editor, root, dest, weekend=False):
+    maps = weekend_catalog() if weekend else catalog()
     system = lab.prepare(root, editor, None)
     pkg = root/'Archipelago'
     for name in ['Classes','Textures','Sounds','Models']:
@@ -72,7 +88,7 @@ def build(editor, root, dest):
     link.write_text(text.replace('if (!Open(Addr))','if (true)'),encoding='latin1')
     for path in (lab.HERE/'Classes').glob('*.uc'):
         shutil.copy2(path, pkg/'Classes')
-    (pkg/'Classes/APLootLab.uc').write_text(code(maps), encoding='ascii')
+    (pkg/'Classes/APLootLab.uc').write_text(code(maps, weekend), encoding='ascii')
     proc = subprocess.run([str(system/'UCC.exe'),'make','-unattended','-NoBind'],
                           cwd=system, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=150)
@@ -88,9 +104,9 @@ def build(editor, root, dest):
     dest.mkdir(parents=True,exist_ok=True)
     shutil.copy2(system/'Archipelago.u',dest/'LootLab.u')
     (dest/'catalog.json').write_text(json.dumps(maps,indent=2),encoding='utf-8')
-    package(dest)
+    package(dest, weekend)
 
-def package(dest):
+def package(dest, weekend=False):
     names = ['loot_lab.py','Start-Loot-Lab.cmd','Scan-Loot.cmd','README.md']
     for name in names:
         shutil.copy2(lab.HERE/name,dest/name)
@@ -105,7 +121,9 @@ def package(dest):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--editor',type=Path,default=ROOT.parent)
-    parser.add_argument('--out',type=Path,default=ROOT/'dist'/'Postal2-1.2.0-Loot-Lab')
+    parser.add_argument('--out',type=Path)
+    parser.add_argument('--weekend',action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='P2LootBuild-') as folder:
-        build(args.editor.resolve(),Path(folder),args.out.resolve())
+        out = args.out or ROOT/'dist'/('AW-Loot-Lab' if args.weekend else 'Postal2-1.2.0-Loot-Lab')
+        build(args.editor.resolve(),Path(folder),out.resolve(),args.weekend)

@@ -7,6 +7,7 @@ Postal 2:
   progression_balancing: 50
   accessibility: items
   death_link: false  # off by default. On: Dude's death kills other Death Link players; their deaths reload your last save
+  campaign: postal_2  # postal_2, apocalypse_weekend, a_week_in_paradise
   starting_day: monday  # monday, tuesday, wednesday, thursday, friday, or random
   shuffle_weapons: true
   random_weapon: true
@@ -21,7 +22,7 @@ Postal 2:
   vending_sanity: true
   vending_slots: 3
   max_tokens: 12
-  lootsanity: false  # every eligible loot pile on its hunt day, ignores max_tokens value. WARNING: nearly 3000 checks
+  lootsanity: false  # every eligible loot pile on its hunt day, ignores max_tokens value. combined games can exceed 4,000 checks
   crackola_sanity: true
   atm_sanity: true
   token_glow: true

@@ -79,7 +79,7 @@ class LootsanityTests(unittest.TestCase):
         parts = int(re.search(r"const RecBlobPartCap = (\d+)", src)[1])
         limit = int(re.search(r"const RecBlobLenCap = (\d+)", src)[1])
         self.assertIn(f"RecBlobs[{parts}]", state)
-        keys = [p["unique"] for p in data.world_locations()]
+        keys = [p["unique"] for p in data.world_locations()] + [e["unique"] for e in client.weekend.LOCATIONS]
         self.assertLess(len(keys), client.MAX_QUEUED_CHECKS)
         for seed in range(5):
             random.Random(seed).shuffle(keys)
@@ -91,6 +91,47 @@ class LootsanityTests(unittest.TestCase):
                     length = 1
                 length += len(key) + 1
             self.assertLessEqual(used, parts)
+
+
+class WeekendTests(unittest.TestCase):
+    def test_catalog_and_mission_ids(self):
+        aw = client.weekend
+        self.assertEqual(len(aw.MAP_CHAPTER), 21)
+        self.assertEqual(len(aw.MISSIONS), 13)
+        self.assertEqual(len(aw.BY_NAME), len(aw.LOCATIONS))
+        self.assertEqual(len({p["id"] for p in aw.LOCATIONS}), len(aw.LOCATIONS))
+        weekday = {i for n, i in client.NAME_TO_ID.items() if n not in aw.BY_NAME}
+        for e in aw.LOCATIONS:
+            self.assertNotIn(e["id"], weekday)
+            self.assertEqual(client.NAME_TO_ID[e["name"]], e["id"])
+            self.assertEqual(client.UNIQUE_TO_NAME[e["unique"]], e["name"])
+            self.assertEqual(client.UNIQUE_UPPER_TO_NAME[e["unique"].upper()], e["name"])
+
+    def test_weekend_fixed_spots_are_available(self):
+        # Both the live pickup and the fallback spawn use this ID. Preserve
+        # the source coordinates for matching against the exported map.
+        game = (ROOT.parent / "Classes/APGameInfo.uc").read_text(encoding="latin1")
+        fixed = re.findall(r'if \(U ~= "(SC_AW_[^"]+)"\)\s+Spot = vect\(', game)
+        self.assertEqual(len(set(fixed)), len(fixed))
+        enabled = {p["unique"] for p in client.weekend.choose_loot(random.Random(0), 6, True)}
+        self.assertGreaterEqual(len(fixed), 6)
+        self.assertFalse(set(fixed) - enabled)
+
+    def test_chapter_gates_and_pool(self):
+        aw = client.weekend
+        tracker = importlib.import_module(f"{PACKAGE}.tracker")
+        blocked = importlib.import_module(f"{PACKAGE}.aw_review").BLOCKED
+        available = aw.choose_loot(random.Random(0), 6, True)
+        self.assertEqual({e["unique"] for e in available}, {e["unique"] for e in aw.PILES} - blocked)
+        self.assertEqual({e["map"] for e in available}, set(aw.MAP_CHAPTER))
+        for e in aw.LOCATIONS:
+            unlock = aw.UNLOCKS[e["chapter"]]
+            self.assertFalse(tracker.location_in_logic(e["name"], set(aw.UNLOCKS) - {unlock}))
+            self.assertTrue(tracker.location_in_logic(e["name"], {unlock}))
+        for seed in range(4):
+            chosen = aw.choose_loot(random.Random(seed), 6, False)
+            self.assertLessEqual(max(Counter(e["map"] for e in chosen).values()), 6)
+            self.assertFalse(blocked.intersection(e["unique"] for e in chosen))
 
 
 class ClipboardTests(unittest.IsolatedAsyncioTestCase):
@@ -484,6 +525,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         rng = random.Random(1200)
         days = data.choose_map_days(rng)
         piles = data.choose_scrounge(rng, hunt_days=days, lootsanity=True)
+        piles.extend(client.weekend.choose_loot(rng, 6, True))
+        days.update({p["map"]: p["day"] for p in client.weekend.PILES})
         keys = [p["unique"] for p in piles]
         ctx = Context.__new__(Context)
         ctx.slot_data = dict(map_days=days, scrounge=keys, filler_tokens=keys, lootsanity=True)
@@ -495,7 +538,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         ctx.auth = None
         ctx.locations_checked = set()
         ctx.missing_locations = set()
-        lookup = {client.NAME_TO_ID[data.with_hunt_day(client.UNIQUE_TO_NAME[p["unique"]],
+        lookup = {client.NAME_TO_ID[p["name"] if "chapter" in p else data.with_hunt_day(client.UNIQUE_TO_NAME[p["unique"]],
                                                        days[p["map"]])]: p["unique"] for p in piles}
         ctx.checked_locations = set(lookup)
         names = {v: k for k, v in client.NAME_TO_ID.items()}

@@ -15,8 +15,14 @@ var Pawn ArmedPawn;
 
 event InitGame(out string Options, out string Error)
 {
+    local FPSPawn NPC;
     Super.InitGame(Options, Error);
     bScan = ParseOption(Options, "LootScan") == "1";
+    // In this crowded map the engine can exhaust its startup loop budget
+    // initializing NPCs before the player even spawns. Geometry probes only.
+    if (bScan && class'APWeekend'.static.MapLeaf(Level.GetLocalURL()) == "LOWERPARADISE3")
+        foreach AllActors(class'FPSPawn', NPC)
+            if (!NPC.bPlayer) NPC.Destroy();
     bOverrideDay = true;
     Requested = ParseOption(Options, "Inspect");
     Selected = -1;
@@ -25,6 +31,9 @@ event InitGame(out string Options, out string Error)
     bNames = true;
 }
 
+// Stepping on a level exit during a probe must not replace the current map.
+function SendPlayerTo(PlayerController Player, string URL, optional bool bMaybePawnless) {}
+function SendPlayerLevelTransition(PlayerController Player, string URL, bool bRealLevelExit) {}
 function EnsureBridge() {}
 function RequestCatchUp(optional float MinGap) {}
 function bool IsWaitingForAPClient() { return false; }

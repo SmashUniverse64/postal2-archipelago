@@ -136,13 +136,14 @@ function SetupSprites()
 
 function RefreshErrandNote(APGameInfo G)
 {
-	local int i;
+	local int i, Done, Total;
 	local string U;
 	local bool bCrossing;
 
 	if (G == None || Day == None)
 		return;
-	WeekLeft = Max(0, G.CountCampaignErrandsTotal() - G.CountCampaignErrandsDone());
+	G.CampaignProgress(Done, Total);
+	WeekLeft = Max(0, Total - Done);
 	LastCheckRevision = G.CheckRevision;
 	for (i = 0; i < Day.NumErrands(); i++)
 	{

@@ -12,6 +12,7 @@ from typing import Optional
 from NetUtils import ClientStatus, NetworkItem
 from Utils import async_start, persistent_load, persistent_store
 
+from . import weekend
 from .data import (
     DAYS,
     ERRAND_UNIQUES,
@@ -32,6 +33,7 @@ logger = logging.getLogger("Client")
 GAME_TCP_HOST = "127.0.0.1"
 GAME_TCP_PORT = 23981
 
+DAYS = (*DAYS, "Saturday", "Sunday")
 LOCATION_ALIASES = {
     "getmilk": "GetMilk",
     "milkpickup": "GetMilk",
@@ -48,11 +50,12 @@ NAME_TO_UNIQUE.update({
 })
 NAME_TO_ID = location_name_to_id()
 ERRAND_IDS = {NAME_TO_ID[UNIQUE_TO_NAME[u]]: u for u in ERRAND_UNIQUES}
+OBJECTIVE_IDS = {**ERRAND_IDS, **{m["id"]: m["unique"] for m in weekend.MISSIONS}}
 ERRAND_STORAGE = "postal2_completed_errands"
 PETITION_ID = NAME_TO_ID[UNIQUE_TO_NAME["GetSignatures"]]
 ITEM_GRANT = item_name_to_grant()
 CHECKED_LINE_CAP = 720
-MAX_QUEUED_CHECKS = 4096
+MAX_QUEUED_CHECKS = 8192
 
 # Only these presentation and multiplayer options may change mid-seed.
 CLIPBOARD_OPTIONS = {
@@ -150,7 +153,7 @@ def _build_context_class():
             return True
 
         def _cmd_tracker(self, cmd: str = "") -> bool:
-            """List unchecked locations currently in logic. Optional: monday..friday or count."""
+            """List unchecked locations currently in logic. Optional: monday..sunday or count."""
             ctx: Postal2ContextImpl = self.ctx  # type: ignore[assignment]
             if not ctx.slot:
                 self.output("Connect to Archipelago first.")
@@ -166,9 +169,9 @@ def _build_context_class():
             if filt in ("count", "summary"):
                 return True
             if not filt and len(rows) > 80:
-                counts = [0] * 5
+                counts = [0] * len(DAYS)
                 for day, _name in rows:
-                    if 0 <= day < 5:
+                    if 0 <= day < len(DAYS):
                         counts[day] += 1
                 for i, day_name in enumerate(DAYS):
                     self.output(f"  {day_name}: {counts[i]}")
@@ -384,7 +387,7 @@ def _build_context_class():
                 return
             try:
                 saved = persistent_load().get(ERRAND_STORAGE, {}).get(key, [])
-                self._completed_errands = set(saved).intersection(ERRAND_IDS)
+                self._completed_errands = set(saved).intersection(OBJECTIVE_IDS)
             except (AttributeError, OSError, TypeError):
                 logger.warning("Could not read Postal 2 errand history. Using game save.")
 
@@ -399,7 +402,7 @@ def _build_context_class():
 
         def pending_collected_errands(self) -> set[int]:
             """AP has paid these rewards but the campaign still needs the chores."""
-            return (ERRAND_IDS.keys() & (self.checked_locations or set())) - self._completed_errands
+            return (OBJECTIVE_IDS.keys() & (self.checked_locations or set())) - self._completed_errands
 
         def _load_clipboard(self) -> None:
             self._clipboard_overrides = {}
@@ -450,6 +453,7 @@ def _build_context_class():
                 start_day = 0
             if start_day > 4:
                 start_day = 4
+            await self.send_game("OPTION CAMPAIGN " + str(int(slot.get("campaign", 0))))
             await self.send_game("OPTION STARTDAY " + str(start_day))
             await self.send_game("OPTION CLINIC 1")
             await self.send_game("OPTION WEAPONS " + ("1" if slot.get("shuffle_weapons", True) else "0"))
@@ -493,6 +497,7 @@ def _build_context_class():
 
             by_u = {e["unique"]: e for e in SCROUNGE_CATALOG}
             by_u.update({e["unique"]: e for e in EXTRA_SCROUNGE_CATALOG})
+            by_u.update({e["unique"]: e for e in weekend.PILES})
             enabled = (self.slot_data or {}).get("scrounge") or []
             await self.send_game("SCROUNGECLEAR")
             for unique in enabled:
@@ -557,9 +562,9 @@ def _build_context_class():
             line = ""
             sent = False
             for loc_id in sorted(loc_ids):
-                if loc_id in ERRAND_IDS:
+                if loc_id in OBJECTIVE_IDS:
                     if loc_id in self._completed_errands:
-                        await self.send_game("ERRANDDONE " + ERRAND_IDS[loc_id], quiet=True)
+                        await self.send_game("ERRANDDONE " + OBJECTIVE_IDS[loc_id], quiet=True)
                         sent = True
                     continue
                 unique = self._unique_for_loc(loc_id)
@@ -776,7 +781,7 @@ def _build_context_class():
             trap = bool(flags & 0b100)
             if not resync:
                 logger.debug("AP item %s grant=%s", name, grant)
-            if grant.startswith("DAY:") or grant.startswith("AREA:") or grant.startswith("ERRAND:") or grant.startswith("WARP:"):
+            if grant.startswith("DAY:") or grant.startswith("AREA:") or grant.startswith("ERRAND:") or grant.startswith(("WARP:", "MISSION:")):
                 await self.send_game(f"UNLOCK {grant}")
                 return
             if grant.startswith("TRAP:"):
@@ -832,6 +837,11 @@ def _build_context_class():
                 logger.info("CHECK %s (not in AP location table)", unique)
                 await self.send_game(f"SENT {unique}")
                 return
+            # AW starts via the normal intro. Ignore the temporary weekday map.
+            campaign = (self.slot_data or {}).get("campaign", weekend.BASE)
+            if ((campaign == weekend.WEEKEND and ap_name not in weekend.BY_NAME)
+                    or (campaign == weekend.BASE and ap_name in weekend.BY_NAME)):
+                return
             loc_id = self._location_id_for_check(unique, ap_name)
             if not loc_id:
                 if unique not in self._check_queue and len(self._check_queue) < MAX_QUEUED_CHECKS:
@@ -843,7 +853,7 @@ def _build_context_class():
                 return
             # Even when the reward was collected remotely, the later in-game
             # completion must survive a death or reload. Never pay it twice.
-            if loc_id in ERRAND_IDS and loc_id not in self._completed_errands:
+            if loc_id in OBJECTIVE_IDS and loc_id not in self._completed_errands:
                 self._remember_errand(loc_id)
                 if loc_id in self.checked_locations:
                     await self._push_tracker()

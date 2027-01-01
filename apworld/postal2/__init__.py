@@ -1,4 +1,4 @@
-"""Postal 2 Archipelago world — original Monday-Friday campaign."""
+"""Postal 2 Archipelago world — weekday and weekend campaigns."""
 
 from typing import ClassVar
 
@@ -6,6 +6,7 @@ from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
 from worlds.AutoWorld import WebWorld, World
 from worlds.generic.Rules import add_item_rule, add_rule, set_rule
 
+from . import weekend
 from .data import (
     DAYS,
     GAME_NAME,
@@ -71,9 +72,8 @@ class Postal2Location(Location):
 
 
 class Postal2World(World):
-    """The original POSTAL 2 week. YAML Starting Day picks the weekday you
-    load into; Time Warp hops between unlocked days. Goal is all 19 errands
-    and returning home."""
+    """Choose the Postal 2 week, Apocalypse Weekend, or A Week in Paradise.
+    Clear all selected errands and missions. Weekday campaigns end at home."""
 
     game = GAME_NAME
     web = Postal2Web()
@@ -85,6 +85,19 @@ class Postal2World(World):
     location_name_to_id = location_name_to_id()
 
     def generate_early(self) -> None:
+        self.campaign = int(self.options.campaign.value)
+        if self.campaign != weekend.WEEKEND:
+            self._generate_weekdays()
+        else:
+            self.start_day, self.day_order, self.map_days = 0, [], {}
+            self.scrounge_chosen, self.vending_counts = [], {}
+        if self.campaign != weekend.BASE:
+            self.map_days.update({k: 5 if i < 5 else 6 for k, i in weekend.MAP_CHAPTER.items()})
+            self.scrounge_chosen.extend(weekend.choose_loot(
+                self.random, int(self.options.max_tokens.value), bool(self.options.lootsanity.value)))
+        self.scrounge_uniques = {e["unique"] for e in self.scrounge_chosen}
+
+    def _generate_weekdays(self):
         start = int(self.options.starting_day.value)
         if start < 0 or start > 4:
             start = self.random.randint(0, 4)
@@ -99,7 +112,6 @@ class Postal2World(World):
             lootsanity=bool(self.options.lootsanity.value),
             hunt_days=self.map_days,
         )
-        self.scrounge_uniques = {e["unique"] for e in self.scrounge_chosen}
         max_slots = int(self.options.vending_slots.value)
         if not self.options.vending_sanity:
             max_slots = 0
@@ -138,6 +150,26 @@ class Postal2World(World):
         menu = Region("Menu", self.player, self.multiworld)
         self.multiworld.regions.append(menu)
 
+        goals = []
+        if self.campaign != weekend.BASE:
+            aw = [*weekend.MISSIONS, *(e for e in self.scrounge_chosen if "chapter" in e)]
+            for i, mission in enumerate(weekend.MISSIONS):
+                region = Region(mission["name"], self.player, self.multiworld)
+                self.multiworld.regions.append(region)
+                menu.connect(region, "Start " + mission["name"],
+                             lambda state, item=weekend.UNLOCKS[i], p=self.player: state.has(item, p))
+                for e in aw:
+                    if e["chapter"] == i:
+                        region.locations.append(Postal2Location(self.player, e["name"], e["id"], region))
+                goals.append(mission["name"])
+        if self.campaign != weekend.WEEKEND:
+            self._create_weekdays(menu)
+        self.multiworld.completion_condition[self.player] = (
+            lambda state, p=self.player: (self.campaign == weekend.WEEKEND or state.has("Victory", p))
+            and all(state.can_reach_location(n, p) for n in goals)
+        )
+
+    def _create_weekdays(self, menu):
         active = self._active_locations()
         day_regions: list[Region] = []
         for i, day_name in enumerate(DAYS):
@@ -186,11 +218,10 @@ class Postal2World(World):
                 state.can_reach_location(name, p) for name in required
             ),
         )
-        self.multiworld.completion_condition[self.player] = (
-            lambda state, p=player: state.has("Victory", p)
-        )
 
     def set_rules(self) -> None:
+        if self.campaign == weekend.WEEKEND:
+            return
         player = self.player
         active = self._active_locations()
         start_day = int(getattr(self, "start_day", 0) or 0)
@@ -272,17 +303,27 @@ class Postal2World(World):
         start_day = int(getattr(self, "start_day", 0) or 0)
         if start_day < 0 or start_day > 4:
             start_day = 0
-        starters = STARTER_ERRANDS_BY_DAY.get(start_day) or MONDAY_STARTER_ERRANDS
-        starter = self.random.choice(list(starters))
-        self.monday_starter = errand_unique_from_item(starter)
-        self.multiworld.push_precollected(self.create_item(starter))
-        skip = {starter}
+        skip = set()
+        if self.campaign != weekend.WEEKEND:
+            starters = STARTER_ERRANDS_BY_DAY.get(start_day) or MONDAY_STARTER_ERRANDS
+            starter = self.random.choice(list(starters))
+            self.monday_starter = errand_unique_from_item(starter)
+            self.multiworld.push_precollected(self.create_item(starter))
+            skip.add(starter)
+        if self.campaign != weekend.BASE:
+            self.multiworld.push_precollected(self.create_item(weekend.UNLOCKS[0]))
+            skip.add(weekend.UNLOCKS[0])
         if self.options.random_weapon:
             gun = self.random.choice(list(STARTING_WEAPONS))
             self.multiworld.push_precollected(self.create_item(gun))
             skip.add(gun)
         pool: list[Postal2Item] = []
         for data in ITEMS:
+            if self.campaign == weekend.BASE and data["name"] in weekend.UNLOCKS:
+                continue
+            if self.campaign == weekend.WEEKEND and (data["grant"].startswith(("ERRAND:", "WARP:", "AREA:"))
+                                                     or data["name"] == "Cop Uniform"):
+                continue
             if data["name"] in skip:
                 continue
             if data["name"] == "Tora Bora Access":
@@ -347,20 +388,21 @@ class Postal2World(World):
             if counts_as_grey_check(u, token_u):
                 grey.append(u)
         return {
-            "goal": "friday",
+            "campaign": self.campaign,
+            "goal": ("friday", "weekend", "full_week")[self.campaign],
             "death_link": bool(self.options.death_link.value),
             "shuffle_weapons": bool(self.options.shuffle_weapons.value),
             "clinic_always": True,
             "random_weapon": bool(self.options.random_weapon.value),
             "traps": bool(self.options.traps.value),
             "trap_types": sorted(self.options.traps.value),
-            "vending_sanity": bool(self.options.vending_sanity.value),
+            "vending_sanity": self.campaign != weekend.WEEKEND and bool(self.options.vending_sanity.value),
             "vending_slots": int(self.options.vending_slots.value),
             "vending_counts": dict(getattr(self, "vending_counts", {})),
             "max_tokens": int(self.options.max_tokens.value),
             "lootsanity": bool(self.options.lootsanity.value),
-            "crackola_sanity": bool(self.options.crackola_sanity.value),
-            "atm_sanity": bool(self.options.atm_sanity.value),
+            "crackola_sanity": self.campaign != weekend.WEEKEND and bool(self.options.crackola_sanity.value),
+            "atm_sanity": self.campaign != weekend.WEEKEND and bool(self.options.atm_sanity.value),
             "scrounge": [e["unique"] for e in getattr(self, "scrounge_chosen", [])],
             "monday_starter": getattr(self, "monday_starter", "") or "",
             "start_day": int(getattr(self, "start_day", 0) or 0),

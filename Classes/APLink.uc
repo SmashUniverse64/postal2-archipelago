@@ -27,7 +27,7 @@ var int FailStreak;
 
 const ReconnectDelay = 2.0;
 const ConnectTimeout = 3.0;
-const MaxOutbox = 4096;
+const MaxOutbox = 8192;
 const MaxFailStreak = 8;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -578,7 +578,7 @@ function HandleLine(string Line)
 	else if (Cmd == "ERRANDDONE")
 	{
 		// The client only restores errand checks previously reported by this slot's game.
-		if (APGame != None && APGame.IsCampaignErrand(Arg))
+		if (APGame != None && (APGame.IsCampaignErrand(Arg) || APGame.IsMissionKey(Arg)))
 			APGame.MarkRemoteCheck(Arg);
 	}
 	else if (Cmd == "CHECKED")

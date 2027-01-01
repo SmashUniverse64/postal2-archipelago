@@ -5,6 +5,16 @@ from Options import Choice, DeathLink, OptionSet, PerGameCommonOptions, Range, T
 from .data import TRAP_NAMES, coerce_trap_selection
 
 
+class Campaign(Choice):
+    """Select weekday errands, Apocalypse Weekend missions, or both.
+    AW starts at Hospital. Starting Day applies only to the weekday campaign."""
+    display_name = "Campaign"
+    option_postal_2 = 0
+    option_apocalypse_weekend = 1
+    option_a_week_in_paradise = 2
+    default = 0
+
+
 class StartingDay(Choice):
     """Which weekday you begin after the intro (or immediately with Skip Intro).
     The seed shuffles the other four days into a beatable order. Leftover
@@ -82,7 +92,7 @@ class MaxTokens(Range):
 class Lootsanity(Toggle):
     """When on, every eligible world loot pile becomes an Archipelago token.
     Hunt days still choose which maps spawn tokens each weekday. 
-    Configured Max Tokens Per Map is ignored. WARNING: nearly 3000 checks."""
+    Configured Max Tokens Per Map is ignored. Combined games can exceed 4,000 checks."""
     display_name = "Lootsanity"
     default = False
 
@@ -148,6 +158,7 @@ class PissRegen(Range):
 
 @dataclass
 class Postal2Options(PerGameCommonOptions):
+    campaign: Campaign
     death_link: DeathLink
     starting_day: StartingDay
     shuffle_weapons: ShuffleWeapons

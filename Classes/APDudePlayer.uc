@@ -6,6 +6,19 @@
 ///////////////////////////////////////////////////////////////////////////////
 class APDudePlayer extends AWDudePlayer;
 
+function RequestMap()
+{
+    if (APWeekendMap(MyMapScreen) == None)
+    {
+        Super.RequestMap();
+        return;
+    }
+    if (Pawn != None && Pawn.Health > 0 && !MyMapScreen.IsRunning()
+        && (CurrentScreen == None || !CurrentScreen.IsRunning())
+        && Pawn.FindInventoryType(class'MapInv') != None)
+        DisplayMap();
+}
+
 function Possess(Pawn aPawn)
 {
 	Super.Possess(aPawn);
